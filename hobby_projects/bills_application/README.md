@@ -5,8 +5,16 @@ correct what the model got wrong, and keep the result as structured, queryable
 purchase data: spending, items, price comparisons across vendors, and
 approximate nutrition purchased.
 
-Built incrementally. **Phase 1 (foundation) is complete**; see
+Built incrementally. **Phases 1–4 are complete** — the full loop from upload to
+persisted, corrected purchase data works end to end, with search, item and
+vendor views, price comparison and a spending dashboard on top of it; see
 [Project status](#project-status).
+
+> **Extraction accuracy on real receipts is known to be poor and is the next
+> major piece of work.** It was deferred deliberately so the pipeline could land
+> first. The failure modes, the evidence behind them and where to start are
+> written up in **[TODO.md](TODO.md)** — read that before touching the prompt or
+> the provider layer.
 
 ---
 
@@ -118,6 +126,7 @@ npm run dev     # http://localhost:3000
 | `npm run db:studio` | Prisma Studio |
 | `npm run storage:check` | End-to-end storage round-trip + privacy check |
 | `npm run db:check` | Read-only sanity check of the deployed schema |
+| `npm run analytics:check` | Read-only run of every analytics query against the live database |
 | `npm run extract -- <file\|dir>` | Run the real extraction pipeline against receipt files on disk (calls the model, costs money) |
 | `npm run receipt:delete -- <id>` | Delete receipts and their stored files (`--failed` for all failed ones) |
 
@@ -148,6 +157,47 @@ src/
 prisma/schema.prisma       the data model
 test-fixtures/receipts/    your real receipts (gitignored)
 ```
+
+### Analytics
+
+`src/lib/analytics/` is the only place figures are computed. Pages call these
+functions; no page queries Prisma for a number of its own.
+
+| Module | What it answers |
+|---|---|
+| `params.ts` | Date presets and filters, validated with Zod. Relative ranges ("last 30 days") are resolved to two concrete dates **server-side**, in UTC, and the resolved range is handed back so the UI can print it beside the figures |
+| `sql.ts` | Shared fragments: the signed-amount expression that makes a refund subtract, and the `userId` + date scope every query starts from |
+| `spending.ts` | Totals, per-period trend, by category, by vendor |
+| `transactions.ts` | History search (vendor name, canonical name, or any line description), filters, pagination, one transaction in full |
+| `items.ts` | Product list, every purchase of one product, per-unit price history, cross-vendor comparison, and how much is not yet mapped |
+| `vendors.ts` | One vendor's spend, trend and basket |
+
+Three rules hold throughout:
+
+- **Only approved receipts count.** `Transaction` rows are written solely by the
+  approval transaction, so nothing reaches a figure unreviewed.
+- **Refunds subtract.** A signed amount is applied to transaction totals and
+  line prices alike, so a refunded receipt cancels out instead of inflating
+  spend.
+- **Only `normalizedUnitPrice` is compared across vendors.** A line with no
+  quantity or an unrecognised unit still counts toward spending, but is left out
+  of price trends and comparisons — and the count of what was left out is
+  reported, so a screen never quietly shows less than it claims. A product
+  recorded in two different units is refused outright, not averaged.
+
+Empty periods in a trend are real zeros, kept rather than skipped: closing the
+gap would misstate the shape of the trend.
+
+### Charts
+
+Hand-written inline SVG in `src/components/charts/`, no charting dependency —
+server-rendered, themed from the same CSS custom properties as the rest of the
+app. The five-slot categorical palette in `globals.css` was checked with a
+contrast/colour-vision validator in both light and dark mode; slots are assigned
+in fixed order and never cycled. Axis ticks use one precision per axis, derived
+from the step, and `tests/unit/charts-render.test.ts` renders every chart
+through React's server pass to catch `NaN` geometry, which browsers decline to
+draw without erroring.
 
 ### Principles the code holds to
 
@@ -201,6 +251,12 @@ Because every run is stored with its provider, model and prompt version, the
 same fixtures can be re-run after a model or prompt change and the results
 compared from the database.
 
+What this harness does *not* yet do — per-line-item recall, and one aggregate
+table over a whole fixture set — is the first task in
+[TODO.md](TODO.md), because
+`lineItemCount` alone did not make the under-extraction on real receipts
+obvious enough.
+
 ## Testing
 
 ```bash
@@ -237,8 +293,9 @@ what makes a useful set.
 | 1 | Project setup, schema + migrations, Google SSO, route protection, storage, app shell, test harness | **Done** |
 | 2 | Upload (multi-page, HEIC/PDF), extraction provider layer, status machine, retry | **Done** |
 | 3 | Split-screen review, editing, vendor/item/unit normalization, approval, audit trail | **Done** |
-| 4 | Purchase history, search/filters, item and vendor views, dashboard analytics | Planned |
+| 4 | Purchase history, search/filters, item and vendor views, dashboard analytics | **Done** |
 | 5 | Categorization, USDA nutrition, nutrition analytics, Ask Your Data, deploy | Planned |
+| — | **Extraction accuracy, latency, stranded-`PROCESSING` recovery** | **Deferred — see [TODO.md](TODO.md)** |
 
 Out of scope for V1: bank integrations, Gmail ingestion, accounting, meal
 planning, barcode scanning, inventory, native apps, family sharing.

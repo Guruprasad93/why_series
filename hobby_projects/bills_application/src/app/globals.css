@@ -12,6 +12,20 @@
   --success: #117a4b;
   --warning: #9a6200;
   --danger: #b3261e;
+
+  /* Chart palette. Validated with the dataviz skill's checker against this
+     surface: lightness band, chroma floor, adjacent-pair CVD separation and
+     normal-vision separation all pass in both modes. Slot order is the
+     colourblind-safety mechanism — assign in order, never cycle, never add a
+     ninth generated hue. Four light slots sit under 3:1 against white, so
+     charts using them ship direct labels and a table view (the relief rule). */
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #f2a600;
+  --viz-5: #ee7fac;
+  /* Grid and axes: one step off the surface, hairline, never dashed. */
+  --viz-grid: #e3e6ea;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -27,6 +41,15 @@
     --success: #4cc38a;
     --warning: #e0a63d;
     --danger: #f2655c;
+
+    /* Not a flip of the light values: the same five hues re-stepped for the
+       dark surface, validated against it as their own set. */
+    --viz-1: #338ced;
+    --viz-2: #e76624;
+    --viz-3: #00a888;
+    --viz-4: #d28e05;
+    --viz-5: #e24d8b;
+    --viz-grid: #272c33;
   }
 }
 
@@ -42,6 +65,12 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  --color-viz-1: var(--viz-1);
+  --color-viz-2: var(--viz-2);
+  --color-viz-3: var(--viz-3);
+  --color-viz-4: var(--viz-4);
+  --color-viz-5: var(--viz-5);
+  --color-viz-grid: var(--viz-grid);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }

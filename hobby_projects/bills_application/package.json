@@ -17,7 +17,9 @@
     "db:studio": "prisma studio",
     "storage:check": "tsx scripts/check-storage.ts",
     "db:check": "tsx scripts/db-check.ts",
-    "extract": "tsx scripts/extract-fixture.ts"
+    "extract": "tsx scripts/extract-fixture.ts",
+    "receipt:delete": "tsx scripts/delete-receipt.ts",
+    "analytics:check": "tsx scripts/analytics-check.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",

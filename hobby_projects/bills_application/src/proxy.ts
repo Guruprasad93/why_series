@@ -20,6 +20,21 @@ export function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
+/**
+ * Everything except the public routes and static assets.
+ *
+ * Deliberately a negative match rather than a list of protected paths: an
+ * explicit list silently fails to cover the next route added — which is what
+ * happened to `/review`, `/items`, `/vendors` and `/transactions`. The real
+ * boundary is `requireUser()` in each page and the userId-scoped repositories,
+ * so nothing leaked, but those visitors were taking a render and a database
+ * connection to reach a redirect.
+ *
+ * `/` is excluded because the root page routes signed-in and signed-out
+ * visitors differently by itself.
+ */
 export const config = {
-  matcher: ["/dashboard/:path*", "/upload/:path*", "/history/:path*", "/ask/:path*", "/settings/:path*"],
+  matcher: [
+    "/((?!api/|sign-in|_next/static|_next/image|favicon\\.ico|.*\\.(?:png|jpg|jpeg|svg|ico|webmanifest)$).+)",
+  ],
 };

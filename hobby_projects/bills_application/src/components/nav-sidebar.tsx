@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Boxes,
   LayoutDashboard,
   MessageSquareText,
   ReceiptText,
   Settings,
+  Store,
   Upload,
 } from "lucide-react";
 
@@ -16,6 +18,8 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/upload", label: "Upload Receipt", icon: Upload },
   { href: "/history", label: "Purchase History", icon: ReceiptText },
+  { href: "/items", label: "Items", icon: Boxes },
+  { href: "/vendors", label: "Vendors", icon: Store },
   { href: "/ask", label: "Ask Your Data", icon: MessageSquareText },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;

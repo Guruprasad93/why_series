@@ -146,3 +146,45 @@ export async function getReceiptFileKey(
   });
   return file?.storageKey ?? null;
 }
+
+/**
+ * Receipts that still need something from the user — anything not yet approved.
+ *
+ * Kept separate from the purchase-history query on purpose: those are the
+ * approved transactions that count toward every figure, while these are work in
+ * progress. Mixing them would put unreviewed numbers next to reviewed ones.
+ */
+export async function listPendingReceipts(userId: string, take = 20) {
+  const receipts = await db().receipt.findMany({
+    where: { userId, status: { not: "APPROVED" } },
+    orderBy: { uploadedAt: "desc" },
+    select: {
+      id: true,
+      status: true,
+      uploadedAt: true,
+      failureReason: true,
+      files: { select: { originalFilename: true, pageIndex: true }, orderBy: { pageIndex: "asc" } },
+      extractionRuns: {
+        select: { status: true, startedAt: true },
+        orderBy: { startedAt: "desc" },
+        take: 1,
+      },
+    },
+    take,
+  });
+
+  // How long a PROCESSING receipt has been held, computed here rather than in
+  // the component: reading the clock during render makes a component's output
+  // depend on when React happened to call it.
+  const now = Date.now();
+  return receipts.map((receipt) => {
+    const startedAt = receipt.extractionRuns[0]?.startedAt;
+    return {
+      ...receipt,
+      processingMinutes:
+        receipt.status === "PROCESSING" && startedAt
+          ? Math.round((now - startedAt.getTime()) / 60_000)
+          : null,
+    };
+  });
+}
