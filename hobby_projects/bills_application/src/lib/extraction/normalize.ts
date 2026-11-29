@@ -225,14 +225,44 @@ export function normalizeExtraction(raw: RawReceiptExtraction): NormalizedExtrac
     warnings.push("No total amount was extracted — it must be set before approval");
   }
 
-  // Arithmetic cross-check: catches a misread digit that confidence scores miss.
+  // Arithmetic cross-check: catches a misread digit, a missed line or a
+  // double-counted discount — errors a model's own confidence score misses.
+  //
+  // Receipts disagree about whether the printed subtotal is already net of
+  // discounts, and about whether a coupon appears as a line, as a transaction
+  // total, or both. So every reasonable reading is tried and a warning is
+  // raised only when none of them reconciles; otherwise the check would cry
+  // wolf on perfectly good extractions.
   if (totalAmount !== null && lineItems.every((item) => item.totalPrice !== null)) {
     const itemsSum = lineItems.reduce((sum, item) => sum + (item.totalPrice ?? 0), 0);
-    const expected = itemsSum + (tax ?? 0) + (tip ?? 0) - (discount ?? 0);
-    if (Math.abs(expected - totalAmount) > TOTALS_TOLERANCE) {
+    const bases = subtotal === null ? [itemsSum] : [subtotal, itemsSum];
+    const candidates: number[] = [];
+    for (const base of bases) {
+      candidates.push(base + (tax ?? 0) + (tip ?? 0));
+      if (discount !== null) candidates.push(base + (tax ?? 0) + (tip ?? 0) - discount);
+    }
+
+    const closest = candidates.reduce((best, candidate) =>
+      Math.abs(candidate - totalAmount) < Math.abs(best - totalAmount) ? candidate : best,
+    );
+    if (Math.abs(closest - totalAmount) > TOTALS_TOLERANCE) {
       warnings.push(
-        `Line items plus tax and tip come to ${expected.toFixed(2)}, but the total reads ${totalAmount.toFixed(2)} — check for a missed line or a misread figure`,
+        `The figures do not reconcile: line items${
+          subtotal === null ? "" : "/subtotal"
+        } plus tax and tip come to about ${closest.toFixed(2)}, but the total reads ${totalAmount.toFixed(2)} — check for a missed line, a double-counted discount or a misread figure`,
       );
+    }
+
+    // A printed subtotal that does not match the line items is its own signal.
+    if (subtotal !== null) {
+      const matchesSubtotal =
+        Math.abs(itemsSum - subtotal) <= TOTALS_TOLERANCE ||
+        (discount !== null && Math.abs(itemsSum - discount - subtotal) <= TOTALS_TOLERANCE);
+      if (!matchesSubtotal) {
+        warnings.push(
+          `Line items come to ${itemsSum.toFixed(2)} but the printed subtotal is ${subtotal.toFixed(2)} — a line may be missing or misread`,
+        );
+      }
     }
   }
 

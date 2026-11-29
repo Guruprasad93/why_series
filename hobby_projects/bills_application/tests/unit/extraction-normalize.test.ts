@@ -98,7 +98,7 @@ describe("normalizeExtraction", () => {
 
   it("warns when the line items do not add up to the stated total", () => {
     const result = normalizeExtraction({ ...base, totalAmount: "99.00" });
-    expect(result.warnings.some((w) => /total reads 99.00/.test(w))).toBe(true);
+    expect(result.warnings.some((w) => /do not reconcile/.test(w))).toBe(true);
   });
 
   it("does not warn when the arithmetic checks out, including tax and tip", () => {
@@ -108,7 +108,75 @@ describe("normalizeExtraction", () => {
       tip: "2.00",
       totalAmount: "13.48",
     });
-    expect(result.warnings.filter((w) => /total reads/.test(w))).toHaveLength(0);
+    expect(result.warnings.filter((w) => /do not reconcile/.test(w))).toHaveLength(0);
+  });
+
+  it("accepts a receipt whose subtotal is already net of a coupon line", () => {
+    // Real case from the first live extraction: the coupon is a line item AND
+    // the subtotal is net of it. Nothing is wrong, so nothing should warn.
+    const result = normalizeExtraction({
+      vendorName: "TRADER JOE'S",
+      purchaseDate: "2026-11-20",
+      currency: "USD",
+      subtotal: "30.35",
+      tax: "0.89",
+      totalAmount: "31.24",
+      lineItems: [
+        { originalItemName: "ORG HASS AVO 4CT", totalPrice: "4.99" },
+        { originalItemName: "BANANAS", totalPrice: "0.62" },
+        { originalItemName: "WHL MLK 1GAL", totalPrice: "4.49" },
+        { originalItemName: "SPARKLING WTR 12PK", totalPrice: "6.98" },
+        { originalItemName: "CHKN BRST BNLS", totalPrice: "10.28" },
+        { originalItemName: "SOURDOUGH LOAF", totalPrice: "3.99" },
+        { originalItemName: "COUPON - MILK", totalPrice: "-1.00" },
+      ],
+    });
+    expect(result.warnings.filter((w) => /do not reconcile|printed subtotal/.test(w))).toEqual([]);
+  });
+
+  it("accepts a receipt whose subtotal is gross and the discount separate", () => {
+    const result = normalizeExtraction({
+      vendorName: "SAFEWAY",
+      purchaseDate: "2026-11-20",
+      currency: "USD",
+      subtotal: "20.00",
+      discount: "5.00",
+      tax: "1.00",
+      totalAmount: "16.00",
+      lineItems: [
+        { originalItemName: "A", totalPrice: "12.00" },
+        { originalItemName: "B", totalPrice: "8.00" },
+      ],
+    });
+    expect(result.warnings.filter((w) => /do not reconcile|printed subtotal/.test(w))).toEqual([]);
+  });
+
+  it("still catches a genuinely double-counted discount", () => {
+    // Coupon deducted in the line items AND again as a transaction discount,
+    // with a gross subtotal: no reading of the receipt reconciles.
+    const result = normalizeExtraction({
+      vendorName: "SAFEWAY",
+      purchaseDate: "2026-11-20",
+      currency: "USD",
+      tax: "0",
+      discount: "1.00",
+      totalAmount: "31.24",
+      lineItems: [
+        { originalItemName: "A", totalPrice: "30.35" },
+        { originalItemName: "COUPON", totalPrice: "-1.00" },
+      ],
+    });
+    expect(result.warnings.some((w) => /do not reconcile/.test(w))).toBe(true);
+  });
+
+  it("warns when the printed subtotal disagrees with the line items", () => {
+    const result = normalizeExtraction({
+      ...base,
+      subtotal: "25.00",
+      tax: "0.89",
+      totalAmount: "25.89",
+    });
+    expect(result.warnings.some((w) => /printed subtotal is 25.00/.test(w))).toBe(true);
   });
 
   it("flags a missing date and a missing total as blockers for approval", () => {

@@ -5,7 +5,7 @@
  * below changes, so historical runs stay attributable to the prompt that
  * produced them and accuracy can be compared across versions (spec §11).
  */
-export const PROMPT_VERSION = "2026-11-28.1";
+export const PROMPT_VERSION = "2026-11-28.2";
 
 export const SYSTEM_INSTRUCTION = `You transcribe purchase receipts into structured data. You are a careful transcriber, not an assistant that fills in gaps.`;
 
@@ -29,12 +29,16 @@ RULES — these matter more than completeness:
    - "1.47 lb @ 2.99/lb ... 4.39" means quantity 1.47, unit "lb", unitPrice 2.99, totalPrice 4.39.
    - A line with only one number has only a totalPrice. Do not derive a unit price from it.
 5. Keep the subtotal and the final amount paid distinct. totalAmount is what was actually paid. If only one total is printed, it is totalAmount, and subtotal is omitted.
-6. Record tax, discounts and tips separately, never folded into item prices or the subtotal. Express discounts as positive numbers even when printed as negatives.
-7. One entry per printed line, in printed order. If one line covers several units of an item, keep it as one line with a quantity — do not split it into separate items. Never merge two printed lines into one.
-8. Deposits, bag charges, service charges and similar fees are line items, transcribed as printed.
-9. Use the currency printed on the receipt. Do not convert amounts.
-10. If a value is partly illegible, omit the field and list its path in lowConfidenceFields rather than guessing. Use notes for anything else worth flagging, such as pages that appear to be missing.
-11. Give each line item a confidence between 0 and 1 reflecting how clearly you could read it.
+6. Record tax and tips separately, never folded into item prices.
+7. Discounts: count each one ONCE.
+   - A discount printed on its own line ("COUPON -1.00", "MGR DISCOUNT -2.50") is a LINE ITEM, transcribed with its negative totalPrice. Do NOT also put it in the transaction-level discount field.
+   - Use the transaction-level discount field only for a discount printed as its own transaction total (for example "TOTAL SAVINGS 4.20") that does not already appear as a line.
+   - A discount attached to an item's own line goes in that line item's discount field.
+8. One entry per printed line, in printed order. If one line covers several units of an item, keep it as one line with a quantity — do not split it into separate items. Never merge two printed lines into one.
+9. Deposits, bag charges, service charges and similar fees are line items, transcribed as printed.
+10. Use the currency printed on the receipt. Do not convert amounts.
+11. If a value is partly illegible, omit the field and list its path in lowConfidenceFields rather than guessing. Use notes for anything else worth flagging, such as pages that appear to be missing.
+12. Give each line item a confidence between 0 and 1 reflecting how clearly you could read it.
 
 A missing field is a correct answer when the receipt does not show the value. An invented one is not.`;
 }

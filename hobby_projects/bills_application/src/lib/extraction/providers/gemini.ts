@@ -29,6 +29,23 @@ const DOCUMENT_MIME_TYPES = ["application/pdf"] as const;
 
 export const GEMINI_DEFAULT_MODEL = "gemini-3.8-flash";
 
+/**
+ * How hard the model thinks before answering.
+ *
+ * Transcribing a receipt is a perception task, not a reasoning one, and deep
+ * thinking mostly costs latency here — a single page took ~150s at the default
+ * level. Override with GEMINI_THINKING_LEVEL when a receipt needs more.
+ */
+const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh"] as const;
+const DEFAULT_THINKING_LEVEL = "low";
+
+function thinkingLevel(): string {
+  const configured = process.env.GEMINI_THINKING_LEVEL;
+  return configured && (THINKING_LEVELS as readonly string[]).includes(configured)
+    ? configured
+    : DEFAULT_THINKING_LEVEL;
+}
+
 /** The Interactions API caps a single inline request at 20 MB in total. */
 const MAX_INLINE_BYTES = 18 * 1024 * 1024;
 
@@ -77,6 +94,7 @@ export function createGeminiProvider(apiKey: string): ExtractionProvider {
           model,
           system_instruction: request.systemInstruction,
           input: input as never,
+          generation_config: { thinking_level: thinkingLevel() },
           response_format: {
             type: "text",
             mime_type: "application/json",
