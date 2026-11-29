@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { FileText, Loader2, Trash2, Upload as UploadIcon } from "lucide-react";
 
@@ -385,22 +386,32 @@ export function UploadClient() {
           >
             Retry extraction
           </button>
+          <Link
+            href={`/review/${receiptId}`}
+            className="border-border bg-surface hover:bg-surface-muted rounded-md border px-3.5 py-2 text-sm font-medium"
+          >
+            Enter it by hand
+          </Link>
           <p className="text-muted-foreground self-center text-xs">
             The uploaded pages are kept — nothing has been lost.
           </p>
         </div>
       )}
 
-      {stage === "done" && result && <ExtractionPreview result={result} onReset={reset} />}
+      {stage === "done" && result && receiptId && (
+        <ExtractionPreview result={result} receiptId={receiptId} onReset={reset} />
+      )}
     </div>
   );
 }
 
 function ExtractionPreview({
   result,
+  receiptId,
   onReset,
 }: {
   result: ExtractionSummary;
+  receiptId: string;
   onReset: () => void;
 }) {
   const money = (value: number | null) =>
@@ -450,16 +461,24 @@ function ExtractionPreview({
       </ul>
 
       <p className="text-muted-foreground mt-5 text-sm">
-        Nothing is saved to your purchase history yet. The review screen, where you can correct this
-        and approve it, is the next thing being built.
+        Nothing has entered your purchase history yet — check it against the receipt and approve it
+        on the review screen.
       </p>
-      <button
-        type="button"
-        onClick={onReset}
-        className="bg-accent text-accent-foreground mt-4 rounded-md px-3.5 py-2 text-sm font-medium hover:opacity-90"
-      >
-        Upload another receipt
-      </button>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Link
+          href={`/review/${receiptId}`}
+          className="bg-accent text-accent-foreground rounded-md px-3.5 py-2 text-sm font-medium hover:opacity-90"
+        >
+          Review and approve
+        </Link>
+        <button
+          type="button"
+          onClick={onReset}
+          className="border-border bg-background hover:bg-surface-muted rounded-md border px-3.5 py-2 text-sm font-medium"
+        >
+          Upload another receipt
+        </button>
+      </div>
     </section>
   );
 }

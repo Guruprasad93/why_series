@@ -135,10 +135,14 @@ src/
   data/                    repository layer — every function is userId-scoped
   lib/
     auth.ts  session.ts    auth instance and the requireUser/requireApiUser gates
+    corrections.ts         diffs the extraction against what the user approved
     prisma.ts              lazily created clients (read/write + read-only)
     storage.ts             private bucket, signed URLs, ownership checks
     normalize/keys.ts      vendor/item match keys, similarity, auto-map guard
     normalize/units.ts     unit conversion to grams / millilitres / items
+    normalize/vendors.ts   canonical vendors, aliases, store locations
+    normalize/items.ts     canonical products, aliases, suggestions
+  data/approval.ts         the one transactional path into the analytical dataset
   env.ts                   scoped, lazy environment validation
   proxy.ts                 optimistic auth redirect (Next 16 renamed middleware → proxy)
 prisma/schema.prisma       the data model
@@ -232,7 +236,7 @@ what makes a useful set.
 |---|---|---|
 | 1 | Project setup, schema + migrations, Google SSO, route protection, storage, app shell, test harness | **Done** |
 | 2 | Upload (multi-page, HEIC/PDF), extraction provider layer, status machine, retry | **Done** |
-| 3 | Split-screen review, editing, vendor/item/unit normalization, approval, audit trail | Planned |
+| 3 | Split-screen review, editing, vendor/item/unit normalization, approval, audit trail | **Done** |
 | 4 | Purchase history, search/filters, item and vendor views, dashboard analytics | Planned |
 | 5 | Categorization, USDA nutrition, nutrition analytics, Ask Your Data, deploy | Planned |
 

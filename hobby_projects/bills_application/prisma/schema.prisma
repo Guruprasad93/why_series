@@ -113,6 +113,9 @@ model Receipt {
   uploadedAt    DateTime         @default(now())
   approvedAt    DateTime?
   failureReason String?
+  /// Review edits saved without approving yet (spec §7). Never used for
+  /// analytics — only approved transactions enter the dataset.
+  reviewDraft   Json?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
@@ -262,9 +265,14 @@ model LineItem {
   unitPrice           Decimal?       @db.Decimal(12, 4)
   totalPrice          Decimal        @db.Decimal(12, 2)
   discount            Decimal?       @db.Decimal(12, 2)
-  /// Price per normalized unit. Only set when quantity and unit convert
-  /// cleanly — the precondition for any cross-vendor comparison (spec §8.3).
-  normalizedUnitPrice Decimal?       @db.Decimal(14, 6)
+  /// Price per normalized unit — per gram, per millilitre or per item. Only
+  /// set when quantity and unit convert cleanly, the precondition for any
+  /// cross-vendor comparison (spec §8.3).
+  ///
+  /// Scale 10, not 6: a per-gram price is inherently a small number
+  /// (~$0.0006/g for bananas), and 6 decimal places left only three
+  /// significant figures to compare vendors with.
+  normalizedUnitPrice Decimal?       @db.Decimal(18, 10)
   categoryId          String?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
