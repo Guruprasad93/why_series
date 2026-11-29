@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --surface: #ffffff;
+  --surface-muted: #f6f7f9;
+  --foreground: #14171a;
+  --muted-foreground: #5b636b;
+  --border: #e3e6ea;
+  --accent: #1f6feb;
+  --accent-foreground: #ffffff;
+  --success: #117a4b;
+  --warning: #9a6200;
+  --danger: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0c0e11;
+    --surface: #14171b;
+    --surface-muted: #1a1e23;
+    --foreground: #e9edf1;
+    --muted-foreground: #9aa3ad;
+    --border: #272c33;
+    --accent: #5a9bff;
+    --accent-foreground: #0c0e11;
+    --success: #4cc38a;
+    --warning: #e0a63d;
+    --danger: #f2655c;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}

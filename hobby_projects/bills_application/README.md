@@ -1,0 +1,210 @@
+# Purchase Intelligence Platform
+
+Upload grocery and restaurant receipts, extract them with a multimodal model,
+correct what the model got wrong, and keep the result as structured, queryable
+purchase data: spending, items, price comparisons across vendors, and
+approximate nutrition purchased.
+
+Built incrementally. **Phase 1 (foundation) is complete**; see
+[Project status](#project-status).
+
+---
+
+## Stack
+
+| Concern | Choice |
+|---|---|
+| Framework | Next.js 16 (App Router), React 19, TypeScript strict |
+| Styling | Tailwind CSS v4 |
+| Database | PostgreSQL (Supabase), Prisma 7 with the `pg` driver adapter |
+| Auth | Better Auth, Google SSO only |
+| File storage | Supabase Storage, private bucket, short-lived signed URLs |
+| Extraction | `gemini-3.8-flash` by default, behind a swappable provider interface |
+| Nutrition | USDA FoodData Central (optional) |
+| Tests | Vitest |
+
+> **Pinned on purpose:** `prisma` and `@prisma/client` are both pinned to
+> `7.10.1`. The `latest` tag on npm currently points at an `8.0.0-rc`, which
+> would not match the generated client.
+
+---
+
+## Local development
+
+### 1. Install
+
+```bash
+npm install
+```
+
+### 2. Create a Supabase project (database + file storage)
+
+1. Create a free project at [supabase.com](https://supabase.com/dashboard).
+2. **Project Settings → Database → Connection string**: copy both the
+   *Transaction pooler* URL (port 6543) and the *Direct connection* URL
+   (port 5432). They become `DATABASE_URL` and `DIRECT_URL`.
+3. **Project Settings → API**: copy the project URL and the `service_role`
+   key. They become `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+   The service role key is server-only — it must never reach the browser.
+
+The storage bucket is created for you by `npm run storage:check`.
+
+### 3. Create a Google OAuth client (sign-in)
+
+1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) →
+   **Create credentials → OAuth client ID → Web application**.
+2. Authorised redirect URIs:
+   - `http://localhost:3000/api/auth/callback/google`
+   - `https://<your-deployment>/api/auth/callback/google` (add later)
+3. Copy the client ID and secret into `GOOGLE_CLIENT_ID` /
+   `GOOGLE_CLIENT_SECRET`.
+
+### 4. Get a model API key
+
+A [Google AI Studio](https://aistudio.google.com/apikey) key for
+`GEMINI_API_KEY`. To run extraction on Claude instead, set
+`EXTRACTION_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`.
+
+### 5. Configure
+
+```bash
+cp .env.example .env
+openssl rand -base64 32   # -> BETTER_AUTH_SECRET
+```
+
+Fill in `.env`. Until it is complete, the app serves a **Setup required**
+screen listing exactly which variables are missing — it never fakes a session
+or invents data.
+
+### 6. Create the schema and seed the taxonomy
+
+```bash
+npm run db:migrate      # applies the committed initial migration
+npm run db:seed         # seeds the global product category taxonomy
+npm run storage:check   # creates the private bucket and proves it is private
+```
+
+The initial migration (`prisma/migrations/00000000000000_init/`) is committed:
+17 tables, 25 foreign keys, 33 indexes. Review it rather than regenerate it.
+
+### 7. Run
+
+```bash
+npm run dev     # http://localhost:3000
+```
+
+### Scripts
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | Dev server |
+| `npm run build` | Production build (works without secrets) |
+| `npm test` | Vitest; database-backed tests skip without `DATABASE_URL` |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run lint` | ESLint |
+| `npm run db:migrate` | Create/apply a migration in development |
+| `npm run db:deploy` | Apply existing migrations (production) |
+| `npm run db:seed` | Seed the category taxonomy (idempotent) |
+| `npm run db:studio` | Prisma Studio |
+| `npm run storage:check` | End-to-end storage round-trip + privacy check |
+
+---
+
+## Architecture
+
+```
+src/
+  app/
+    (app)/                 authenticated shell: dashboard, upload, history, ask, settings
+    sign-in/               Google sign-in (or the setup checklist)
+    api/auth/[...all]/     Better Auth endpoints
+  components/              UI
+  data/                    repository layer — every function is userId-scoped
+  lib/
+    auth.ts  session.ts    auth instance and the requireUser/requireApiUser gates
+    prisma.ts              lazily created clients (read/write + read-only)
+    storage.ts             private bucket, signed URLs, ownership checks
+    normalize/keys.ts      vendor/item match keys, similarity, auto-map guard
+    normalize/units.ts     unit conversion to grams / millilitres / items
+  env.ts                   scoped, lazy environment validation
+  proxy.ts                 optimistic auth redirect (Next 16 renamed middleware → proxy)
+prisma/schema.prisma       the data model
+test-fixtures/receipts/    your real receipts (gitignored)
+```
+
+### Principles the code holds to
+
+- **Original data is never destroyed.** Uploaded files are kept even when
+  extraction fails; `ExtractionRun` rows are append-only, one per attempt, and
+  record provider, model and prompt version; `LineItem.originalDescription` is
+  never overwritten by normalization.
+- **Authorization lives in the data layer.** `src/proxy.ts` only does an
+  optimistic cookie check. Every page calls `requireUser()`, and every
+  repository function takes a `userId` and puts it in the `WHERE` clause —
+  covered by `tests/integration/isolation.test.ts`.
+- **Normalization never merges on a guess.** Matching is exact-key first, then
+  alias reuse, then similarity. A difference in size or variant tokens
+  (`MILK 2%` vs `MILK 1%`) blocks automatic mapping outright; anything
+  uncertain is confirmed by the user during review.
+- **Numbers come from SQL, not from a model.** Analytics and "Ask Your Data"
+  run vetted, parameterized queries scoped to the signed-in user. No
+  text-to-SQL, no model-computed totals.
+- **Unknown is not zero.** A missing nutrition value is recorded as
+  `NOT_FOUND`, distinct from a real zero, and shown that way.
+
+### Swapping the extraction model
+
+Provider and model are configuration:
+
+```env
+EXTRACTION_PROVIDER=gemini          # gemini | anthropic
+EXTRACTION_MODEL=gemini-3.8-flash
+```
+
+Each run stores the provider, model and prompt version that produced it, so
+extraction accuracy can be compared across models later from the database
+alone.
+
+---
+
+## Testing
+
+```bash
+npm test
+```
+
+Unit tests (no services required) cover unit conversion, vendor/item match
+keys, the auto-map guard, storage key ownership and hashing. The isolation
+suite needs `DATABASE_URL` and is **skipped, visibly, without it** — it is
+never reported as passing when it did not run.
+
+Extraction is tested against **real receipts** you place in
+`test-fixtures/receipts/` (gitignored). See the README in that directory for
+what makes a useful set.
+
+---
+
+## Deployment (Vercel + Supabase)
+
+1. Import the repository in Vercel, set the project root to
+   `hobby_projects/bills_application`.
+2. Add every variable from `.env.example` as a Vercel environment variable,
+   with `BETTER_AUTH_URL` set to the deployment URL.
+3. Add `https://<deployment>/api/auth/callback/google` to the Google OAuth
+   client's authorised redirect URIs.
+4. Run `npm run db:deploy` against the production database.
+
+---
+
+## Project status
+
+| Phase | Scope | Status |
+|---|---|---|
+| 1 | Project setup, schema + migrations, Google SSO, route protection, storage, app shell, test harness | **Done** |
+| 2 | Upload (multi-page, HEIC/PDF), extraction provider layer, status machine, retry | Next |
+| 3 | Split-screen review, editing, vendor/item/unit normalization, approval, audit trail | Planned |
+| 4 | Purchase history, search/filters, item and vendor views, dashboard analytics | Planned |
+| 5 | Categorization, USDA nutrition, nutrition analytics, Ask Your Data, deploy | Planned |
+
+Out of scope for V1: bank integrations, Gmail ingestion, accounting, meal
+planning, barcode scanning, inventory, native apps, family sharing.
