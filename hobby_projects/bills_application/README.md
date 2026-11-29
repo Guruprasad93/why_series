@@ -43,11 +43,16 @@ npm install
 2. **Project Settings → Database → Connection string**: copy both the
    *Transaction pooler* URL (port 6543) and the *Direct connection* URL
    (port 5432). They become `DATABASE_URL` and `DIRECT_URL`.
-3. **Project Settings → API**: copy the project URL and the `service_role`
-   key. They become `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
-   The service role key is server-only — it must never reach the browser.
+3. **Project Settings → API**: copy the project URL → `SUPABASE_URL`.
+4. **Project Settings → API Keys**: copy the `sb_secret_…` key →
+   `SUPABASE_SECRET_KEY`. It is server-only and must never reach the browser.
+   The `sb_publishable_…` key is deliberately unused: this app has no
+   browser-side Supabase client, so storage RLS is not what keeps receipts
+   private — the server-side ownership check in `lib/storage.ts` is.
 
 The storage bucket is created for you by `npm run storage:check`.
+
+(A legacy `service_role` JWT in `SUPABASE_SERVICE_ROLE_KEY` is still accepted.)
 
 ### 3. Create a Google OAuth client (sign-in)
 

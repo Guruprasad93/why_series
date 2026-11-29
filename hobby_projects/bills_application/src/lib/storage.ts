@@ -6,7 +6,9 @@ import { storageEnv } from "@/env";
  * Receipt file storage (Supabase Storage, private bucket).
  *
  * Objects are never public: the browser only ever sees short-lived signed URLs
- * minted server-side after an ownership check (spec §17).
+ * minted server-side after an ownership check (spec §17). There is no
+ * browser-side Supabase client, so only the secret key is ever used and it
+ * never leaves the server.
  *
  * Key layout: {userId}/{receiptId}/{pageIndex}-{sha256}.{ext}
  * The userId prefix is what makes ownership checkable from the key alone.
@@ -18,7 +20,7 @@ let client: SupabaseClient | null = null;
 
 function supabase(): SupabaseClient {
   const env = storageEnv();
-  client ??= createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+  client ??= createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   return client;

@@ -59,12 +59,34 @@ const authSchema = z.object({
 
 export const authEnv = scoped("authentication", authSchema);
 
-/** Private receipt storage. */
-const storageSchema = z.object({
-  SUPABASE_URL: z.url(),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
-  SUPABASE_STORAGE_BUCKET: z.string().min(1).default("receipts"),
-});
+/**
+ * Private receipt storage.
+ *
+ * Uses Supabase's current `sb_secret_…` key (SUPABASE_SECRET_KEY). This app has
+ * no browser-side Supabase client — every object is read and written by server
+ * code and handed to the browser as a short-lived signed URL — so the
+ * publishable key is not needed at all, and RLS on storage is not what keeps
+ * receipts private: the ownership check in `lib/storage.ts` is.
+ *
+ * The legacy `service_role` JWT is still accepted so an older `.env` keeps
+ * working.
+ */
+const storageSchema = z.preprocess(
+  (raw) => {
+    const env = raw as Record<string, string | undefined>;
+    return {
+      ...env,
+      SUPABASE_SECRET_KEY: env.SUPABASE_SECRET_KEY ?? env.SUPABASE_SERVICE_ROLE_KEY,
+    };
+  },
+  z.object({
+    SUPABASE_URL: z.url(),
+    SUPABASE_SECRET_KEY: z
+      .string()
+      .min(1, "set SUPABASE_SECRET_KEY (an sb_secret_… key from Supabase → API Keys)"),
+    SUPABASE_STORAGE_BUCKET: z.string().min(1).default("receipts"),
+  }),
+);
 
 export const storageEnv = scoped("storage", storageSchema);
 
