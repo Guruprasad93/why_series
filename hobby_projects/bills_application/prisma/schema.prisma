@@ -149,9 +149,11 @@ model ReceiptFile {
   @@index([sha256])
 }
 
-/// Append-only record of every extraction attempt. Never updated after it
-/// finishes and never deleted — this is the evaluation dataset for comparing
-/// models and prompt versions (spec §11).
+/// Record of every extraction attempt. A row is created when an attempt starts
+/// and written once when it finishes; after that it is never modified and never
+/// deleted. Reprocessing adds a new row rather than replacing the old one,
+/// which is what makes this table an evaluation dataset for comparing models
+/// and prompt versions (spec §11).
 model ExtractionRun {
   id            String           @id @default(cuid())
   receiptId     String

@@ -85,6 +85,33 @@ export async function createSignedUrl(
   return data.signedUrl;
 }
 
+/**
+ * Mints a signed URL the browser can upload one object to, directly.
+ *
+ * Receipt photos run to tens of megabytes, and routing them through a
+ * serverless function would hit its request-body limit. Uploading straight to
+ * storage avoids that, and the secret key still never leaves the server — the
+ * browser only ever gets a single-object, short-lived token.
+ *
+ * Because the bytes do not pass through us, they are unverified until
+ * `/process` downloads them and sniffs the real media type.
+ */
+export async function createSignedUploadUrl(
+  key: string,
+  userId: string,
+): Promise<{ signedUrl: string; token: string }> {
+  if (!keyBelongsToUser(key, userId)) {
+    throw new StorageError("Refusing to issue an upload URL outside the user's own prefix");
+  }
+  const { data, error } = await bucket().createSignedUploadUrl(key);
+  if (error || !data?.signedUrl) {
+    throw new StorageError(
+      `Could not create an upload URL for ${key}: ${error?.message ?? "no URL returned"}`,
+    );
+  }
+  return { signedUrl: data.signedUrl, token: data.token };
+}
+
 export async function downloadObject(key: string): Promise<Uint8Array> {
   const { data, error } = await bucket().download(key);
   if (error || !data) {

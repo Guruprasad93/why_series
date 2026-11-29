@@ -16,7 +16,8 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "storage:check": "tsx scripts/check-storage.ts",
-    "db:check": "tsx scripts/db-check.ts"
+    "db:check": "tsx scripts/db-check.ts",
+    "extract": "tsx scripts/extract-fixture.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
@@ -27,6 +28,7 @@
     "better-auth": "1.7.29",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "heic-convert": "2.1.0",
     "lucide-react": "0.552.0",
     "next": "16.4.6",
     "pg": "8.17.0",
@@ -37,6 +39,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/heic-convert": "2.1.1",
     "@types/node": "^24.19.4",
     "@types/pg": "8.23.1",
     "@types/react": "^19",

@@ -118,6 +118,8 @@ npm run dev     # http://localhost:3000
 | `npm run db:studio` | Prisma Studio |
 | `npm run storage:check` | End-to-end storage round-trip + privacy check |
 | `npm run db:check` | Read-only sanity check of the deployed schema |
+| `npm run extract -- <file\|dir>` | Run the real extraction pipeline against receipt files on disk (calls the model, costs money) |
+| `npm run receipt:delete -- <id>` | Delete receipts and their stored files (`--failed` for all failed ones) |
 
 ---
 
@@ -178,6 +180,23 @@ alone.
 
 ---
 
+## Measuring extraction quality
+
+```bash
+npm run extract -- test-fixtures/receipts            # every file, one receipt each
+npm run extract -- page1.jpg page2.jpg --one-receipt # several pages of ONE receipt
+```
+
+Runs the production pipeline (storage → provider → schema validation →
+persistence) and prints the vendor, date, totals, every line item and any
+warnings, plus which provider, model and prompt version produced it and what it
+cost in tokens. Add a sibling `<name>.expected.json` with the fields you know
+are right and the harness reports field-by-field matches.
+
+Because every run is stored with its provider, model and prompt version, the
+same fixtures can be re-run after a model or prompt change and the results
+compared from the database.
+
 ## Testing
 
 ```bash
@@ -212,7 +231,7 @@ what makes a useful set.
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Project setup, schema + migrations, Google SSO, route protection, storage, app shell, test harness | **Done** |
-| 2 | Upload (multi-page, HEIC/PDF), extraction provider layer, status machine, retry | Next |
+| 2 | Upload (multi-page, HEIC/PDF), extraction provider layer, status machine, retry | **Done** |
 | 3 | Split-screen review, editing, vendor/item/unit normalization, approval, audit trail | Planned |
 | 4 | Purchase history, search/filters, item and vendor views, dashboard analytics | Planned |
 | 5 | Categorization, USDA nutrition, nutrition analytics, Ask Your Data, deploy | Planned |

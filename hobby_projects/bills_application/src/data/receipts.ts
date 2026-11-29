@@ -19,6 +19,38 @@ export type NewReceiptFile = {
   originalFilename?: string | null;
 };
 
+/**
+ * Receipts whose pages include any of these byte hashes — the duplicate-upload
+ * check (spec §12). Returns candidates to warn about, never blocks.
+ */
+export async function findReceiptsByFileHashes(userId: string, hashes: string[]) {
+  if (hashes.length === 0) return [];
+  return db().receipt.findMany({
+    where: { userId, files: { some: { sha256: { in: hashes } } } },
+    select: { id: true, uploadedAt: true, status: true },
+    orderBy: { uploadedAt: "desc" },
+    take: 5,
+  });
+}
+
+/**
+ * Corrects a page's media type to what its bytes actually are.
+ *
+ * The browser's declared type is a claim; this records the sniffed truth once
+ * the object has been read back from storage.
+ */
+export async function setReceiptFileMimeType(
+  userId: string,
+  receiptId: string,
+  pageIndex: number,
+  mimeType: string,
+): Promise<void> {
+  await db().receiptFile.updateMany({
+    where: { receiptId, pageIndex, receipt: { userId } },
+    data: { mimeType },
+  });
+}
+
 export async function createReceipt(userId: string, files: NewReceiptFile[] = []) {
   return db().receipt.create({
     data: {
