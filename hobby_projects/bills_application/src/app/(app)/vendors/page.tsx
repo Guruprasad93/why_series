@@ -4,8 +4,9 @@ import { Store } from "lucide-react";
 import { RankedBars } from "@/components/charts/ranked-bars";
 import { EmptyState, PageHeader } from "@/components/empty-state";
 import { DateRangeFilter } from "@/components/filters/date-range-filter";
+import { SortSelect } from "@/components/filters/sort-select";
 import { formatIsoDate, parseDateRange } from "@/lib/analytics/params";
-import { spendingByVendor } from "@/lib/analytics/spending";
+import { spendingByVendor, type VendorSort } from "@/lib/analytics/spending";
 import { formatCount, formatDate, formatMoney } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 
@@ -22,8 +23,12 @@ export const dynamic = "force-dynamic";
  */
 export default async function VendorsPage({ searchParams }: PageProps<"/vendors">) {
   const user = await requireUser();
-  const range = parseDateRange(await searchParams);
-  const vendors = await spendingByVendor(user.id, range, 100);
+  const params = await searchParams;
+  const range = parseDateRange(params);
+  const rawSort = Array.isArray(params.sort) ? params.sort[0] : params.sort;
+  const SORTS: VendorSort[] = ["spend", "visits", "recent"];
+  const sort = SORTS.includes(rawSort as VendorSort) ? (rawSort as VendorSort) : "spend";
+  const vendors = await spendingByVendor(user.id, range, 100, sort);
 
   const currency = "USD";
   const totalSpend = vendors.reduce((sum, vendor) => sum + vendor.total, 0);
@@ -32,12 +37,21 @@ export default async function VendorsPage({ searchParams }: PageProps<"/vendors"
     <>
       <PageHeader title="Vendors" description="Where your money goes, and how often." />
 
-      <div className="mb-5">
+      <div className="mb-5 flex flex-col gap-3">
         <DateRangeFilter
           preset={range.preset}
           from={range.from ? formatIsoDate(range.from) : null}
           to={range.to ? formatIsoDate(range.to) : null}
           resolvedLabel={range.label}
+        />
+        <SortSelect
+          label="Sort by"
+          value={sort}
+          options={[
+            { value: "spend", label: "Total spend" },
+            { value: "visits", label: "Visited most often" },
+            { value: "recent", label: "Most recent visit" },
+          ]}
         />
       </div>
 

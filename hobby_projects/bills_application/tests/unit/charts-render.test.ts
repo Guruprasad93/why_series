@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ColumnChart } from "@/components/charts/column-chart";
 import { PriceLineChart } from "@/components/charts/price-line-chart";
 import { RankedBars } from "@/components/charts/ranked-bars";
+import { SegmentedBar } from "@/components/charts/segmented-bar";
 
 /**
  * The charts are hand-written SVG, so their geometry is arithmetic that `tsc`
@@ -174,6 +175,65 @@ describe("RankedBars", () => {
       createElement(RankedBars, { rows, maxRows: 3 }),
     );
     expect(markup).toContain("and 7 more");
+  });
+});
+
+describe("SegmentedBar", () => {
+  const split = (grocery: number, restaurant: number) => [
+    { key: "g", label: "Grocery", value: grocery, color: "var(--viz-1)" },
+    { key: "r", label: "Restaurant", value: restaurant, color: "var(--viz-2)" },
+  ];
+
+  it("sizes each block by its share and names both in the legend", () => {
+    const markup = renderToStaticMarkup(
+      createElement(SegmentedBar, { segments: split(75, 25) }),
+    );
+    expectNoBrokenGeometry(markup);
+    expect(markup).toContain("width:75%");
+    expect(markup).toContain("width:25%");
+    expect(markup).toContain("Grocery");
+    expect(markup).toContain("Restaurant");
+    expect(markup).toContain("$75.00");
+  });
+
+  it("omits the inline share on a block too narrow to hold it", () => {
+    const markup = renderToStaticMarkup(
+      createElement(SegmentedBar, { segments: split(99, 1) }),
+    );
+    expectNoBrokenGeometry(markup);
+    expect(markup).toContain("99%");
+    // 1% has no room for a label; the figure is still in the legend.
+    expect(markup).not.toContain(">1%<");
+    expect(markup).toContain("$1.00");
+  });
+
+  it("draws nothing for a part at zero but still lists it", () => {
+    const markup = renderToStaticMarkup(
+      createElement(SegmentedBar, { segments: split(40, 0) }),
+    );
+    expectNoBrokenGeometry(markup);
+    expect(markup).toContain("width:100%");
+    expect(markup).toContain("$0.00");
+  });
+
+  it("says so rather than dividing by zero when the whole is zero", () => {
+    const markup = renderToStaticMarkup(
+      createElement(SegmentedBar, {
+        segments: split(0, 0),
+        emptyMessage: "No spending to split.",
+      }),
+    );
+    expect(markup).toContain("No spending to split.");
+    expect(markup).not.toContain("width:");
+  });
+
+  it("leaves a negative part out of the bar instead of inverting it", () => {
+    const markup = renderToStaticMarkup(
+      createElement(SegmentedBar, { segments: split(50, -10) }),
+    );
+    expectNoBrokenGeometry(markup);
+    expect(markup).not.toContain("width:-");
+    expect(markup).toContain("width:100%");
   });
 });
 

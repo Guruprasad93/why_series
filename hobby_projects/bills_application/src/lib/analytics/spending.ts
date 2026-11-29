@@ -36,6 +36,14 @@ export type SpendingSummary = {
   tipTotal: number;
   /** Distinct vendors transacted with in the range. */
   vendorCount: number;
+  /**
+   * Distinct things bought (spec §4.1).
+   *
+   * Counted on the canonical product where a line has one and on the folded
+   * printed description where it does not — otherwise, with most lines still
+   * unmapped, this would read as a handful of items for a year of shopping.
+   */
+  uniqueItemCount: number;
   firstPurchase: Date | null;
   lastPurchase: Date | null;
   /** Currencies present. More than one means the totals are not comparable. */
@@ -67,7 +75,12 @@ export async function spendingSummary(
     WHERE ${scope}`);
 
   const [items] = await readOnlyDb().$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
-    SELECT COUNT(*) AS item_count
+    SELECT
+      COUNT(*) AS item_count,
+      COUNT(DISTINCT COALESCE(
+        l."canonicalItemId",
+        lower(btrim(l."originalDescription"))
+      )) AS unique_item_count
     FROM "LineItem" l
     JOIN "Transaction" t ON t."id" = l."transactionId"
     WHERE ${scope}`);
@@ -79,6 +92,7 @@ export async function spendingSummary(
     totalSpend,
     transactionCount,
     itemCount: int(items?.item_count),
+    uniqueItemCount: int(items?.unique_item_count),
     averageTransaction: transactionCount > 0 ? totalSpend / transactionCount : 0,
     grocerySpend: num(totals?.grocery_spend),
     restaurantSpend: num(totals?.restaurant_spend),
@@ -258,12 +272,22 @@ export type VendorSlice = {
  * where it does not, so a transaction whose vendor was never mapped still
  * appears instead of collapsing into a single nameless row.
  */
+export type VendorSort = "spend" | "visits" | "recent";
+
 export async function spendingByVendor(
   userId: string,
   range: ResolvedRange,
   limit = 50,
+  sort: VendorSort = "spend",
 ): Promise<VendorSlice[]> {
   const scope = transactionScope(userId, range);
+  // Chosen from a closed set, never interpolated from a query string.
+  const order =
+    sort === "visits"
+      ? Prisma.sql`transaction_count DESC, total DESC`
+      : sort === "recent"
+        ? Prisma.sql`last_purchase DESC NULLS LAST, total DESC`
+        : Prisma.sql`total DESC`;
 
   const rows = await readOnlyDb().$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
     SELECT
@@ -276,7 +300,7 @@ export async function spendingByVendor(
     LEFT JOIN "Vendor" v ON v."id" = t."vendorId"
     WHERE ${scope}
     GROUP BY v."id", COALESCE(v."canonicalName", t."vendorNameRaw", 'Unknown vendor')
-    ORDER BY total DESC
+    ORDER BY ${order}
     LIMIT ${limit}`);
 
   return rows.map((row) => {

@@ -169,7 +169,7 @@ functions; no page queries Prisma for a number of its own.
 | `sql.ts` | Shared fragments: the signed-amount expression that makes a refund subtract, and the `userId` + date scope every query starts from |
 | `spending.ts` | Totals, per-period trend, by category, by vendor |
 | `transactions.ts` | History search (vendor name, canonical name, or any line description), filters, pagination, one transaction in full |
-| `items.ts` | Product list, every purchase of one product, per-unit price history, cross-vendor comparison, and how much is not yet mapped |
+| `items.ts` | Product list (sortable by spend, frequency, recency or name), every purchase of one product, per-unit price history, cross-vendor comparison, significant price changes, and how much is not yet mapped |
 | `vendors.ts` | One vendor's spend, trend and basket |
 
 Three rules hold throughout:
@@ -293,9 +293,24 @@ what makes a useful set.
 | 1 | Project setup, schema + migrations, Google SSO, route protection, storage, app shell, test harness | **Done** |
 | 2 | Upload (multi-page, HEIC/PDF), extraction provider layer, status machine, retry | **Done** |
 | 3 | Split-screen review, editing, vendor/item/unit normalization, approval, audit trail | **Done** |
-| 4 | Purchase history, search/filters, item and vendor views, dashboard analytics | **Done** |
-| 5 | Categorization, USDA nutrition, nutrition analytics, Ask Your Data, deploy | Planned |
+| 4 | Purchase history, search/filters, item and vendor views, dashboard analytics, price comparison | **Done** |
+| 5 | Categorization, USDA nutrition, nutrition analytics, Ask Your Data, deploy | Next |
 | — | **Extraction accuracy, latency, stranded-`PROCESSING` recovery** | **Deferred — see [TODO.md](TODO.md)** |
 
 Out of scope for V1: bank integrations, Gmail ingestion, accounting, meal
 planning, barcode scanning, inventory, native apps, family sharing.
+
+### Acceptance criteria (spec §21)
+
+| # | Scenario | State |
+|---|---|---|
+| 1 | Upload and extraction | Works end to end. Accuracy on photographed receipts is poor — see [TODO.md](TODO.md) |
+| 2 | Human correction, both values preserved | Covered by `tests/unit/corrections.test.ts` |
+| 3 | Item normalization across two spellings | Covered by `tests/integration/approval.test.ts` |
+| 4 | Vendor normalization across printed names | Covered by `tests/integration/approval.test.ts` |
+| 5 | Historical querying | The figures and date ranges are built and covered by `tests/integration/analytics.test.ts`; *asking in words* is Phase 5 |
+| 6 | Price comparison across vendors | Built on normalized unit prices, with the supporting history; covered by `tests/integration/analytics.test.ts`. *Asking in words* is Phase 5 |
+| 7 | Nutrition | Phase 5. The schema and the `NOT_FOUND`-is-not-zero distinction are in place |
+| 8 | Duplicate detection | Covered by `tests/integration/approval.test.ts`, by file hash at upload and by vendor/date/total before approval |
+| 9 | Data isolation | Covered by `tests/integration/isolation.test.ts` and ownership assertions throughout |
+| 10 | Error recovery | Covered by `tests/integration/error-recovery.test.ts`. One gap: a run killed mid-flight leaves the receipt unretryable — tested and documented in [TODO.md](TODO.md) |

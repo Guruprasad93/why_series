@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn";
  * one thing in the browser's timezone and another in the query.
  */
 
-const PRESET_ORDER: DatePreset[] = ["last30", "last90", "last12m", "ytd", "all"];
+const PRESET_ORDER: DatePreset[] = ["last7", "last30", "last3m", "last12m", "ytd", "all"];
 
 export function DateRangeFilter({
   preset,

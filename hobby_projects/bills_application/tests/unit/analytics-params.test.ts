@@ -27,6 +27,18 @@ describe("resolveDateRange", () => {
     expect(days).toBe(30);
   });
 
+  it("resolves last 7 days inclusively", () => {
+    const range = resolveDateRange({ preset: "last7" }, NOW);
+    expect(formatIsoDate(range.from!)).toBe("2026-11-23");
+    expect(formatIsoDate(range.to!)).toBe("2026-11-29");
+  });
+
+  it("resolves last 3 months by calendar month, not 90 days", () => {
+    const range = resolveDateRange({ preset: "last3m" }, NOW);
+    expect(formatIsoDate(range.from!)).toBe("2026-08-30");
+    expect(formatIsoDate(range.to!)).toBe("2026-11-29");
+  });
+
   it("resolves this year from January 1st", () => {
     const range = resolveDateRange({ preset: "ytd" }, NOW);
     expect(formatIsoDate(range.from!)).toBe("2026-01-01");
@@ -75,9 +87,10 @@ describe("resolveDateRange", () => {
 });
 
 describe("granularityFor", () => {
-  it("buckets a month by day, a quarter by week and a year by month", () => {
+  it("buckets a week and a month by day, a quarter by week and a year by month", () => {
+    expect(granularityFor(resolveDateRange({ preset: "last7" }, NOW))).toBe("day");
     expect(granularityFor(resolveDateRange({ preset: "last30" }, NOW))).toBe("day");
-    expect(granularityFor(resolveDateRange({ preset: "last90" }, NOW))).toBe("week");
+    expect(granularityFor(resolveDateRange({ preset: "last3m" }, NOW))).toBe("week");
     expect(granularityFor(resolveDateRange({ preset: "last12m" }, NOW))).toBe("month");
   });
 

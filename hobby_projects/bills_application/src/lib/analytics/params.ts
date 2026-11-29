@@ -15,9 +15,11 @@ import { z } from "zod";
  *    Greenwich, so dates are built and formatted in UTC throughout.
  */
 
+/** The filters spec §4.1 asks for, plus "this year" and "all time". */
 export const DATE_PRESETS = {
+  last7: "Last 7 days",
   last30: "Last 30 days",
-  last90: "Last 90 days",
+  last3m: "Last 3 months",
   last12m: "Last 12 months",
   ytd: "This year",
   all: "All time",
@@ -31,7 +33,9 @@ const isoDate = z
   .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), "not a real date");
 
 export const dateRangeSchema = z.object({
-  preset: z.enum(["last30", "last90", "last12m", "ytd", "all", "custom"]).default("last12m"),
+  preset: z
+    .enum(["last7", "last30", "last3m", "last12m", "ytd", "all", "custom"])
+    .default("last12m"),
   from: isoDate.optional(),
   to: isoDate.optional(),
 });
@@ -110,6 +114,13 @@ export function resolveDateRange(input: DateRangeInput = {}, now = new Date()): 
   }
 
   switch (parsed.preset) {
+    case "last7":
+      return {
+        from: new Date(today.getTime() - 6 * 86_400_000),
+        to: today,
+        preset: "last7",
+        label: DATE_PRESETS.last7,
+      };
     case "last30":
       return {
         from: new Date(today.getTime() - 29 * 86_400_000),
@@ -117,12 +128,14 @@ export function resolveDateRange(input: DateRangeInput = {}, now = new Date()): 
         preset: "last30",
         label: DATE_PRESETS.last30,
       };
-    case "last90":
+    case "last3m":
       return {
-        from: new Date(today.getTime() - 89 * 86_400_000),
+        // Three calendar months back, not 90 days: "last 3 months" on the
+        // 31st of a month should not land mid-month.
+        from: utcDay(today.getUTCFullYear(), today.getUTCMonth() - 3, today.getUTCDate() + 1),
         to: today,
-        preset: "last90",
-        label: DATE_PRESETS.last90,
+        preset: "last3m",
+        label: DATE_PRESETS.last3m,
       };
     case "last12m":
       return {
@@ -153,6 +166,8 @@ export function resolveDateRange(input: DateRangeInput = {}, now = new Date()): 
 export type Granularity = "day" | "week" | "month";
 
 export function granularityFor(range: ResolvedRange, fallbackDays = 365): Granularity {
+  // Thresholds, not preferences: 30 daily bars read fine, 365 do not, and a
+  // 7-day range bucketed by week is one bar.
   const days =
     range.from && range.to
       ? Math.round((range.to.getTime() - range.from.getTime()) / 86_400_000) + 1

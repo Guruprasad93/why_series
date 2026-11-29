@@ -214,3 +214,45 @@ export async function categoryOptions(
     ORDER BY c."name" ASC`);
   return rows;
 }
+
+/**
+ * Earlier approved purchases a refund can be attached to (spec §12).
+ *
+ * Scoped to this user, purchases only, and excluding the receipt being
+ * reviewed. Not filtered by vendor: a refund is often rung up at a different
+ * branch, and over-filtering would hide the very purchase the user is looking
+ * for. Linking stays optional either way — a refund already subtracts from net
+ * spending without one.
+ */
+export async function refundCandidates(
+  userId: string,
+  excludeReceiptId: string,
+  limit = 50,
+): Promise<Array<{ id: string; label: string }>> {
+  const rows = await readOnlyDb().transaction.findMany({
+    where: { userId, direction: "PURCHASE", receiptId: { not: excludeReceiptId } },
+    orderBy: [{ purchaseDate: "desc" }, { createdAt: "desc" }],
+    take: limit,
+    select: {
+      id: true,
+      purchaseDate: true,
+      totalAmount: true,
+      currency: true,
+      vendorNameRaw: true,
+      vendor: { select: { canonicalName: true } },
+    },
+  });
+
+  return rows.map((row) => {
+    const date = row.purchaseDate ? row.purchaseDate.toISOString().slice(0, 10) : "undated";
+    const vendor = row.vendor?.canonicalName ?? row.vendorNameRaw ?? "Unknown vendor";
+    const total =
+      row.totalAmount === null
+        ? "—"
+        : new Intl.NumberFormat("en-US", {
+            style: "currency",
+            currency: row.currency || "USD",
+          }).format(Number(row.totalAmount));
+    return { id: row.id, label: `${date} · ${vendor} · ${total}` };
+  });
+}

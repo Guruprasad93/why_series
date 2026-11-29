@@ -32,7 +32,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * One product: its price over time, and what it costs at each vendor
- * (spec §15, acceptance scenario 7).
+ * (spec §13, §14, acceptance scenario 6).
  *
  * The comparison is on `normalizedUnitPrice` — per gram, per millilitre or per
  * item — because that is the only figure that means the same thing at two

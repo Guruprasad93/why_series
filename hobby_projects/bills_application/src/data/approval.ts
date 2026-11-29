@@ -96,6 +96,19 @@ export async function approveReceipt(
         })
       : null;
 
+    // A refund may only point at one of this user's own purchases. The schema's
+    // foreign key would happily accept another user's transaction id, and the
+    // id arrives from the client, so ownership is checked here (spec §17).
+    let refundOfTransactionId: string | null = null;
+    if (input.direction === "REFUND" && input.refundOfTransactionId) {
+      const target = await tx.transaction.findFirst({
+        where: { id: input.refundOfTransactionId, userId, direction: "PURCHASE" },
+        select: { id: true },
+      });
+      if (!target) throw new Error("Refunded purchase not found");
+      refundOfTransactionId = target.id;
+    }
+
     const transactionFingerprint = fingerprint(
       transactionFingerprintInput({
         vendorKey: input.vendorNameRaw ? vendorKey(input.vendorNameRaw) : null,
@@ -112,7 +125,7 @@ export async function approveReceipt(
       vendorLocationId,
       kind: input.kind,
       direction: input.direction,
-      refundOfTransactionId: input.refundOfTransactionId ?? null,
+      refundOfTransactionId,
       purchaseDate: new Date(`${input.purchaseDate}T00:00:00.000Z`),
       purchaseTime: input.purchaseTime ?? null,
       currency: input.currency.toUpperCase(),

@@ -319,6 +319,64 @@ describe.skipIf(!hasDatabase)("approval and normalization", () => {
     expect(lines[0].originalDescription).toBe("ONLY ITEM");
   });
 
+  it("links a refund to one of this user's own purchases (spec §12)", async () => {
+    const purchaseReceipt = await newReceipt();
+    const purchase = await approval.approveReceipt(
+      userId,
+      purchaseReceipt,
+      baseInput({ totalAmount: 20, purchaseDate: "2026-11-10" }),
+      [],
+    );
+
+    const refundReceipt = await newReceipt();
+    const refund = await approval.approveReceipt(
+      userId,
+      refundReceipt,
+      baseInput({
+        direction: "REFUND",
+        totalAmount: 4.99,
+        purchaseDate: "2026-11-12",
+        refundOfTransactionId: purchase.transactionId,
+        lineItems: [{ lineIndex: 0, originalDescription: "ORG HASS AVOCADO 4CT", totalPrice: 4.99 }],
+      }),
+      [],
+    );
+
+    const saved = await prisma!.transaction.findUniqueOrThrow({
+      where: { id: refund.transactionId },
+      select: { refundOfTransactionId: true, direction: true },
+    });
+    expect(saved.direction).toBe("REFUND");
+    expect(saved.refundOfTransactionId).toBe(purchase.transactionId);
+  });
+
+  it("refuses to link a refund to another user's purchase", async () => {
+    const theirReceipt = await newReceipt(otherUserId);
+    const theirs = await approval.approveReceipt(
+      otherUserId,
+      theirReceipt,
+      baseInput({ totalAmount: 20 }),
+      [],
+    );
+
+    const mine = await newReceipt();
+    await expect(
+      approval.approveReceipt(
+        userId,
+        mine,
+        baseInput({
+          direction: "REFUND",
+          totalAmount: 4.99,
+          refundOfTransactionId: theirs.transactionId,
+        }),
+        [],
+      ),
+    ).rejects.toThrow(/Refunded purchase not found/);
+
+    // Nothing was written: the whole approval is one transaction.
+    expect(await prisma!.transaction.findFirst({ where: { receiptId: mine } })).toBeNull();
+  });
+
   it("detects a duplicate by vendor, date and total (scenario 8)", async () => {
     const original = await newReceipt();
     await approval.approveReceipt(

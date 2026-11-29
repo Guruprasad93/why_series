@@ -37,6 +37,8 @@ export type ReviewTransaction = {
   storeLocation: string;
   kind: "GROCERY" | "RESTAURANT";
   direction: "PURCHASE" | "REFUND";
+  /** Set only on a refund: the purchase being refunded (spec §12). */
+  refundOfTransactionId: string;
   purchaseDate: string;
   purchaseTime: string;
   currency: string;
@@ -48,6 +50,8 @@ export type ReviewTransaction = {
 };
 
 type Category = { id: string; name: string; parentName: string | null };
+/** An earlier approved purchase a refund can be attached to. */
+export type RefundCandidate = { id: string; label: string };
 type Vendor = { id: string; canonicalName: string };
 type CanonicalItem = { id: string; canonicalName: string; brand: string | null };
 
@@ -67,6 +71,7 @@ export function ReviewForm({
   categories,
   vendors,
   canonicalItems,
+  refundCandidates,
   isApproved,
 }: {
   receiptId: string;
@@ -77,6 +82,7 @@ export function ReviewForm({
   categories: Category[];
   vendors: Vendor[];
   canonicalItems: CanonicalItem[];
+  refundCandidates: RefundCandidate[];
   isApproved: boolean;
 }) {
   const router = useRouter();
@@ -134,6 +140,10 @@ export function ReviewForm({
       storeLocation: transaction.storeLocation.trim() || null,
       kind: transaction.kind,
       direction: transaction.direction,
+      // Only meaningful on a refund; cleared otherwise so switching the type
+      // back to a purchase cannot leave a stale link behind.
+      refundOfTransactionId:
+        transaction.direction === "REFUND" ? transaction.refundOfTransactionId || null : null,
       purchaseDate: transaction.purchaseDate,
       purchaseTime: transaction.purchaseTime.trim() || null,
       currency: transaction.currency.trim().toUpperCase(),
@@ -335,6 +345,33 @@ export function ReviewForm({
               <option value="REFUND">Refund</option>
             </select>
           </label>
+
+          {transaction.direction === "REFUND" ? (
+            <label className="block sm:col-span-2">
+              <span className="text-muted-foreground text-xs">
+                Refund of (optional)
+              </span>
+              <select
+                className={field}
+                value={transaction.refundOfTransactionId}
+                onChange={(event) =>
+                  setTransaction({ ...transaction, refundOfTransactionId: event.target.value })
+                }
+              >
+                <option value="">Not linked to a purchase</option>
+                {refundCandidates.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.label}
+                  </option>
+                ))}
+              </select>
+              <span className="text-muted-foreground mt-1 block text-xs">
+                {refundCandidates.length === 0
+                  ? "No earlier approved purchases to link to. A refund still counts against net spending without one."
+                  : "Linking is optional — the refund already subtracts from net spending either way."}
+              </span>
+            </label>
+          ) : null}
 
           {(
             [

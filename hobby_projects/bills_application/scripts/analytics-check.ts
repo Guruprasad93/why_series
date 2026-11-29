@@ -23,6 +23,7 @@ import {
   itemPurchases,
   itemVendorComparison,
   listItems,
+  significantPriceChanges,
   unmappedItemsSummary,
 } from "../src/lib/analytics/items";
 import { getVendor, vendorSummary, vendorTopItems, vendorTrend } from "../src/lib/analytics/vendors";
@@ -46,12 +47,13 @@ async function main() {
   console.log(`user ${user.id}\n`);
 
   console.log("--- spendingSummary, every preset ---");
-  for (const preset of ["last30", "last90", "last12m", "ytd", "all"] as const) {
+  for (const preset of ["last7", "last30", "last3m", "last12m", "ytd", "all"] as const) {
     const range = resolveDateRange({ preset });
     const s = await spendingSummary(user.id, range);
     console.log(
       `${preset.padEnd(8)} ${range.label.padEnd(15)} spend=$${s.totalSpend.toFixed(2)} ` +
-        `txns=${s.transactionCount} items=${s.itemCount} vendors=${s.vendorCount} ` +
+        `txns=${s.transactionCount} items=${s.itemCount} uniq=${s.uniqueItemCount} ` +
+        `vendors=${s.vendorCount} ` +
         `avg=$${s.averageTransaction.toFixed(2)} grocery=$${s.grocerySpend.toFixed(2)} ` +
         `restaurant=$${s.restaurantSpend.toFixed(2)} tax=$${s.taxTotal.toFixed(2)} ` +
         `cur=${JSON.stringify(s.currencies)}`,
@@ -141,6 +143,39 @@ async function main() {
     console.log(`  as another user: ${leak === null ? "null — correct" : "LEAKED"}`);
   }
 
+  console.log("\n--- listItems, every sort ---");
+  for (const sort of ["spend", "frequency", "recent", "name"] as const) {
+    const rows = await listItems(user.id, range, { sort, limit: 3 });
+    console.log(
+      `  ${sort.padEnd(10)} -> ${rows.map((row) => row.canonicalName).join(", ") || "(none)"}`,
+    );
+  }
+
+  console.log("\n--- spendingByVendor, every sort ---");
+  for (const sort of ["spend", "visits", "recent"] as const) {
+    const rows = await spendingByVendor(user.id, range, 3, sort);
+    console.log(
+      `  ${sort.padEnd(8)} -> ` +
+        (rows
+          .map((row) => `${row.name} ($${row.total.toFixed(2)}, ${row.transactionCount}v)`)
+          .join(", ") || "(none)"),
+    );
+  }
+
+  console.log("\n--- significantPriceChanges ---");
+  const changes = await significantPriceChanges(user.id, range);
+  if (changes.length === 0) {
+    console.log("  (none: needs 2+ purchases of one product, on different dates, in one unit)");
+  }
+  for (const change of changes) {
+    console.log(
+      `  ${change.canonicalName}: ${change.changePercent > 0 ? "+" : ""}` +
+        `${change.changePercent.toFixed(1)}% ` +
+        `(${change.firstUnitPrice} to ${change.latestUnitPrice} per ${change.unit}, ` +
+        `${change.observations} observations)`,
+    );
+  }
+
   console.log("\n--- listItems ---");
   const items = await listItems(user.id, range);
   if (items.length === 0) console.log("  (no mapped products)");
@@ -148,6 +183,7 @@ async function main() {
     console.log(
       `  ${item.canonicalName}: ${item.purchaseCount}× $${item.totalSpend.toFixed(2)} ` +
         `vendors=${item.vendorCount} unit=${item.normalizedUnit ?? "—"} ` +
+        `qty=${item.totalQuantity ?? "—"} per-month=${item.purchasesPerMonth.toFixed(2)} ` +
         `latest=${item.latestUnitPrice ?? "—"} mixed=${item.mixedUnits}`,
     );
   }

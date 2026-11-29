@@ -4,9 +4,21 @@ import { Boxes } from "lucide-react";
 import { EmptyState, PageHeader } from "@/components/empty-state";
 import { DateRangeFilter } from "@/components/filters/date-range-filter";
 import { ItemSearch } from "@/components/filters/item-search";
+import { SortSelect } from "@/components/filters/sort-select";
 import { formatIsoDate, parseDateRange } from "@/lib/analytics/params";
-import { listItems, UNIT_LABEL, unmappedItemsSummary } from "@/lib/analytics/items";
-import { formatCount, formatDate, formatMoney, formatUnitPriceValue } from "@/lib/format";
+import {
+  type ItemSort,
+  listItems,
+  UNIT_LABEL,
+  unmappedItemsSummary,
+} from "@/lib/analytics/items";
+import {
+  formatCount,
+  formatDate,
+  formatMoney,
+  formatQuantity,
+  formatUnitPriceValue,
+} from "@/lib/format";
 import { requireUser } from "@/lib/session";
 
 /** Per-user private data: never prerender. */
@@ -24,11 +36,18 @@ export default async function ItemsPage({ searchParams }: PageProps<"/items">) {
   const user = await requireUser();
   const params = await searchParams;
   const range = parseDateRange(params);
-  const rawSearch = params.q;
-  const search = (Array.isArray(rawSearch) ? rawSearch[0] : rawSearch)?.trim() || undefined;
+  const one = (key: string): string | undefined => {
+    const value = params[key];
+    const text = Array.isArray(value) ? value[0] : value;
+    return text?.trim() || undefined;
+  };
+  const search = one("q");
+  const SORTS: ItemSort[] = ["spend", "frequency", "recent", "name"];
+  const rawSort = one("sort");
+  const sort = SORTS.includes(rawSort as ItemSort) ? (rawSort as ItemSort) : "spend";
 
   const [items, unmapped] = await Promise.all([
-    listItems(user.id, range, { search }),
+    listItems(user.id, range, { search, sort }),
     unmappedItemsSummary(user.id, range),
   ]);
 
@@ -49,7 +68,19 @@ export default async function ItemsPage({ searchParams }: PageProps<"/items">) {
           to={range.to ? formatIsoDate(range.to) : null}
           resolvedLabel={range.label}
         />
-        <ItemSearch search={search ?? ""} />
+        <div className="flex flex-wrap items-center gap-3">
+          <ItemSearch search={search ?? ""} />
+          <SortSelect
+            label="Sort by"
+            value={sort}
+            options={[
+              { value: "spend", label: "Total spend" },
+              { value: "frequency", label: "Bought most often" },
+              { value: "recent", label: "Most recent" },
+              { value: "name", label: "Name" },
+            ]}
+          />
+        </div>
       </div>
 
       {unmapped.unmappedLines > 0 ? (
@@ -119,6 +150,9 @@ export default async function ItemsPage({ searchParams }: PageProps<"/items">) {
                   Bought
                 </th>
                 <th scope="col" className="px-4 py-2 text-right font-medium">
+                  Quantity
+                </th>
+                <th scope="col" className="px-4 py-2 text-right font-medium">
                   Vendors
                 </th>
                 <th scope="col" className="px-4 py-2 text-right font-medium">
@@ -147,8 +181,35 @@ export default async function ItemsPage({ searchParams }: PageProps<"/items">) {
                       {[item.brand, item.categoryName].filter(Boolean).join(" · ") || "—"}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{item.purchaseCount}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{item.vendorCount}</td>
+                  <td className="px-4 py-2.5 text-right align-top tabular-nums">
+                    {item.purchaseCount}
+                    {item.purchaseCount > 1 ? (
+                      <span className="text-muted-foreground block text-xs">
+                        {item.purchasesPerMonth >= 1
+                          ? `${item.purchasesPerMonth.toFixed(1)}/month`
+                          : `${(item.purchasesPerMonth * 12).toFixed(1)}/year`}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="px-4 py-2.5 text-right align-top whitespace-nowrap tabular-nums">
+                    {item.totalQuantity !== null && item.normalizedUnit ? (
+                      formatQuantity(item.totalQuantity, UNIT_LABEL[item.normalizedUnit])
+                    ) : (
+                      <span
+                        className="text-muted-foreground"
+                        title={
+                          item.mixedUnits
+                            ? "Recorded in more than one unit, so a total would be meaningless"
+                            : "No convertible quantity recorded"
+                        }
+                      >
+                        —
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5 text-right align-top tabular-nums">
+                    {item.vendorCount}
+                  </td>
                   <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">
                     {item.latestUnitPrice !== null && item.normalizedUnit ? (
                       formatUnitPriceValue(item.latestUnitPrice, UNIT_LABEL[item.normalizedUnit])

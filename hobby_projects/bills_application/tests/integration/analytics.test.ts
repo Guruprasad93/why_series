@@ -7,10 +7,11 @@ import { resolveDateRange, transactionFilterSchema } from "@/lib/analytics/param
 /**
  * Analytics against a real database.
  *
- * Covers acceptance scenarios 5 (spending by period), 6 (item purchase history)
- * and 7 (the same item compared across vendors on a per-unit basis), plus the
- * refusals that keep scenario 7 honest — a mix of units, or a single vendor, is
- * not a comparison.
+ * Covers acceptance scenarios 5 (historical querying — the database-derived
+ * figures behind it; the asking itself is the Phase 5 query interface) and 6
+ * (the same item compared across vendors on normalized unit prices, with the
+ * historical data supporting it), plus the refusals that keep 6 honest: a mix
+ * of units, or a single vendor, is not a comparison.
  *
  * The data here is what the one real approved receipt cannot give us: two
  * vendors, several months, a refund, and the same product at different
@@ -273,7 +274,7 @@ describe.skipIf(!hasDatabase)("analytics", () => {
     });
   });
 
-  describe("items (acceptance scenario 6)", () => {
+  describe("item history (spec §13, §14 — the data scenario 6 presents)", () => {
     it("lists a product with its purchase count and spend across vendors", async () => {
       const list = await items.listItems(userId, all);
       const avocado = list.find((row) => row.canonicalItemId === avocadoId);
@@ -326,7 +327,7 @@ describe.skipIf(!hasDatabase)("analytics", () => {
     });
   });
 
-  describe("price comparison (acceptance scenario 7)", () => {
+  describe("price comparison (acceptance scenario 6)", () => {
     it("compares the same product across vendors on a per-unit basis", async () => {
       const comparison = await items.itemVendorComparison(userId, avocadoId, all);
       if (!comparison.comparable) throw new Error(`expected comparable: ${comparison.reason}`);
@@ -446,6 +447,108 @@ describe.skipIf(!hasDatabase)("analytics", () => {
         expect(comparison.detail).toContain("g");
         expect(comparison.detail).toContain("each");
       }
+    });
+  });
+
+  describe("price changes (spec §14: products with significant price changes)", () => {
+    it("reports a product whose per-unit price moved, first to latest", async () => {
+      const changes = await items.significantPriceChanges(userId, all);
+      const avocado = changes.find((change) => change.canonicalItemId === avocadoId);
+      // $0.01/g on 10 Sep (Trader Joe's) to $0.0243/g on 20 Oct (Whole Foods).
+      expect(avocado).toBeDefined();
+      expect(avocado?.unit).toBe("G");
+      expect(avocado?.firstUnitPrice).toBeCloseTo(0.01, 5);
+      expect(avocado?.latestUnitPrice).toBeCloseTo(11 / 453.59237, 5);
+      expect(avocado?.changePercent).toBeGreaterThan(100);
+      expect(avocado?.firstDate).toBe("2026-09-10");
+      expect(avocado?.latestDate).toBe("2026-10-20");
+      expect(avocado?.observations).toBe(3);
+    });
+
+    it("ignores a product with only one observation", async () => {
+      const item = await prisma!.canonicalItem.findFirstOrThrow({
+        where: { userId, canonicalName: "Single Vendor Item" },
+      });
+      const changes = await items.significantPriceChanges(userId, all);
+      expect(changes.map((change) => change.canonicalItemId)).not.toContain(item.id);
+    });
+
+    it("ignores a product recorded in more than one unit", async () => {
+      const item = await prisma!.canonicalItem.findFirstOrThrow({
+        where: { userId, canonicalName: "Mixed Unit Item" },
+      });
+      const changes = await items.significantPriceChanges(userId, all);
+      // $0.025/g then $3.50/each is a 14,000% "change" — and meaningless.
+      expect(changes.map((change) => change.canonicalItemId)).not.toContain(item.id);
+    });
+
+    it("ignores a move smaller than the threshold, and two prices on one day", async () => {
+      // Two purchases 5% apart: under the 10% bar.
+      for (const [date, price] of [
+        ["2026-09-01", 2],
+        ["2026-09-15", 2.1],
+      ] as const) {
+        await approve({
+          vendorNameRaw: "STEADY SHOP",
+          purchaseDate: date,
+          totalAmount: price,
+          lineItems: [
+            {
+              lineIndex: 0,
+              originalDescription: "STEADY PRICE ITEM",
+              quantity: 100,
+              unit: "g",
+              totalPrice: price,
+              createCanonicalName: "Steady Price Item",
+            },
+          ],
+        });
+      }
+      const steady = await prisma!.canonicalItem.findFirstOrThrow({
+        where: { userId, canonicalName: "Steady Price Item" },
+      });
+      const changes = await items.significantPriceChanges(userId, all);
+      expect(changes.map((change) => change.canonicalItemId)).not.toContain(steady.id);
+    });
+  });
+
+  describe("dashboard metrics (spec §4.1)", () => {
+    it("counts unique items, folding unmapped lines by their printed wording", async () => {
+      const summary = await spending.spendingSummary(userId, all);
+      // More lines than distinct things bought, because the avocados recur.
+      expect(summary.uniqueItemCount).toBeGreaterThan(0);
+      expect(summary.uniqueItemCount).toBeLessThan(summary.itemCount);
+    });
+
+    it("ranks items by how often they are bought, not by spend", async () => {
+      const byFrequency = await items.listItems(userId, all, { sort: "frequency" });
+      const bySpend = await items.listItems(userId, all, { sort: "spend" });
+      expect(byFrequency[0].canonicalItemId).toBe(avocadoId);
+      expect(byFrequency[0].purchaseCount).toBeGreaterThanOrEqual(bySpend[0].purchaseCount);
+      expect(byFrequency[0].purchasesPerMonth).toBeGreaterThan(0);
+    });
+
+    it("ranks vendors by visits as well as by spend", async () => {
+      const byVisits = await spending.spendingByVendor(userId, all, 10, "visits");
+      expect(byVisits[0].transactionCount).toBeGreaterThanOrEqual(
+        byVisits[byVisits.length - 1].transactionCount,
+      );
+      const bySpend = await spending.spendingByVendor(userId, all, 10, "spend");
+      expect(bySpend[0].total).toBeGreaterThanOrEqual(bySpend[bySpend.length - 1].total);
+    });
+
+    it("totals a product's quantity, and withholds it when the units disagree", async () => {
+      const list = await items.listItems(userId, all);
+      const avocado = list.find((row) => row.canonicalItemId === avocadoId);
+      // 500g + 500g + 1lb (453.59g); the refund line printed no quantity.
+      expect(avocado?.totalQuantity).toBeCloseTo(500 + 500 + 453.59237, 2);
+
+      const mixed = await prisma!.canonicalItem.findFirstOrThrow({
+        where: { userId, canonicalName: "Mixed Unit Item" },
+      });
+      const mixedRow = list.find((row) => row.canonicalItemId === mixed.id);
+      expect(mixedRow?.mixedUnits).toBe(true);
+      expect(mixedRow?.totalQuantity).toBeNull();
     });
   });
 

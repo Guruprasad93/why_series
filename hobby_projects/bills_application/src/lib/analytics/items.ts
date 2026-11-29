@@ -40,15 +40,37 @@ export type ItemListRow = {
   normalizedUnit: CanonicalUnit | null;
   /** True when this item's lines use more than one normalized unit. */
   mixedUnits: boolean;
+  /**
+   * Total quantity bought in the normalized unit (spec §14).
+   *
+   * Null when the lines carry no convertible quantity, or when they disagree
+   * about the unit — adding grams to items would produce a number that means
+   * nothing.
+   */
+  totalQuantity: number | null;
+  /** Purchases per 30 days over the period, for "most frequently bought". */
+  purchasesPerMonth: number;
+  firstPurchase: Date | null;
 };
+
+export type ItemSort = "spend" | "frequency" | "recent" | "name";
 
 export async function listItems(
   userId: string,
   range: ResolvedRange,
-  options: { search?: string; limit?: number } = {},
+  options: { search?: string; limit?: number; sort?: ItemSort } = {},
 ): Promise<ItemListRow[]> {
   const scope = transactionScope(userId, range);
-  const { search, limit = 200 } = options;
+  const { search, limit = 200, sort = "spend" } = options;
+  // Chosen from a closed set in TypeScript, never built from user input.
+  const order =
+    sort === "frequency"
+      ? Prisma.sql`purchase_count DESC, total_spend DESC`
+      : sort === "recent"
+        ? Prisma.sql`last_purchase DESC NULLS LAST`
+        : sort === "name"
+          ? Prisma.sql`ci."canonicalName" ASC`
+          : Prisma.sql`total_spend DESC`;
   const searchClause = search
     ? Prisma.sql`AND (ci."canonicalName" ILIKE ${`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}
         OR l."originalDescription" ILIKE ${`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`})`
@@ -64,7 +86,9 @@ export async function listItems(
       COALESCE(SUM(${SIGNED_LINE_TOTAL}), 0)         AS total_spend,
       COUNT(DISTINCT COALESCE(t."vendorId", t."vendorNameRaw")) AS vendor_count,
       MAX(t."purchaseDate")                          AS last_purchase,
+      MIN(t."purchaseDate")                          AS first_purchase,
       COUNT(DISTINCT l."normalizedUnit")             AS unit_variants,
+      SUM(l."normalizedQuantity")                    AS total_quantity,
       (ARRAY_AGG(l."normalizedUnit"::text ORDER BY t."purchaseDate" DESC NULLS LAST)
         FILTER (WHERE l."normalizedUnit" IS NOT NULL))[1] AS normalized_unit,
       (ARRAY_AGG(l."normalizedUnitPrice" ORDER BY t."purchaseDate" DESC NULLS LAST)
@@ -75,22 +99,47 @@ export async function listItems(
     LEFT JOIN "Category" c ON c."id" = COALESCE(l."categoryId", ci."categoryId")
     WHERE ${scope} ${searchClause}
     GROUP BY ci."id", ci."canonicalName", ci."brand", c."name"
-    ORDER BY total_spend DESC
+    ORDER BY ${order}
     LIMIT ${limit}`);
 
-  return rows.map((row) => ({
-    canonicalItemId: row.canonical_item_id as string,
-    canonicalName: row.canonical_name as string,
-    brand: (row.brand as string | null) ?? null,
-    categoryName: (row.category_name as string | null) ?? null,
-    purchaseCount: int(row.purchase_count),
-    totalSpend: num(row.total_spend),
-    vendorCount: int(row.vendor_count),
-    lastPurchase: (row.last_purchase as Date | null) ?? null,
-    latestUnitPrice: numOrNull(row.latest_unit_price),
-    normalizedUnit: (row.normalized_unit as CanonicalUnit | null) ?? null,
-    mixedUnits: int(row.unit_variants) > 1,
-  }));
+  // Purchases per 30 days, over the range the user asked for where it has
+  // edges, and over the item's own span when they asked for all time.
+  const rangeDays =
+    range.from && range.to
+      ? Math.max(1, Math.round((range.to.getTime() - range.from.getTime()) / 86_400_000) + 1)
+      : null;
+
+  return rows.map((row) => {
+    const purchaseCount = int(row.purchase_count);
+    const firstPurchase = (row.first_purchase as Date | null) ?? null;
+    const lastPurchase = (row.last_purchase as Date | null) ?? null;
+    const spanDays =
+      rangeDays ??
+      (firstPurchase && lastPurchase
+        ? Math.max(
+            1,
+            Math.round((lastPurchase.getTime() - firstPurchase.getTime()) / 86_400_000) + 1,
+          )
+        : 1);
+    const mixedUnits = int(row.unit_variants) > 1;
+    return {
+      canonicalItemId: row.canonical_item_id as string,
+      canonicalName: row.canonical_name as string,
+      brand: (row.brand as string | null) ?? null,
+      categoryName: (row.category_name as string | null) ?? null,
+      purchaseCount,
+      totalSpend: num(row.total_spend),
+      vendorCount: int(row.vendor_count),
+      lastPurchase,
+      firstPurchase,
+      latestUnitPrice: numOrNull(row.latest_unit_price),
+      normalizedUnit: (row.normalized_unit as CanonicalUnit | null) ?? null,
+      mixedUnits,
+      // Withheld when the units disagree: a sum across units is not a quantity.
+      totalQuantity: mixedUnits ? null : numOrNull(row.total_quantity),
+      purchasesPerMonth: (purchaseCount / spanDays) * 30,
+    };
+  });
 }
 
 export async function getCanonicalItem(userId: string, canonicalItemId: string) {
@@ -264,7 +313,7 @@ export type ItemVendorComparison =
   | { comparable: false; reason: "one-vendor" | "no-unit-price" | "mixed-units"; detail: string };
 
 /**
- * Cross-vendor price comparison for one item (acceptance scenario 7).
+ * Cross-vendor price comparison for one item (acceptance scenario 6).
  *
  * Refuses rather than guesses. One vendor is not a comparison; a mix of units
  * is not a comparison; and with a single observation per vendor the result is
@@ -387,4 +436,119 @@ export async function unmappedItemsSummary(
       receiptId: row.receipt_id as string,
     })),
   };
+}
+
+/** A price move smaller than this is noise, not news. */
+export const SIGNIFICANT_PRICE_CHANGE_PERCENT = 10;
+
+export type PriceChange = {
+  canonicalItemId: string;
+  canonicalName: string;
+  unit: CanonicalUnit;
+  firstUnitPrice: number;
+  latestUnitPrice: number;
+  changePercent: number;
+  observations: number;
+  firstDate: string;
+  latestDate: string;
+};
+
+/**
+ * Products whose per-unit price has moved significantly (spec §14).
+ *
+ * Compares each product's earliest and latest comparable per-unit price within
+ * the range. Three guards keep this from reporting noise:
+ *
+ * - at least two observations, on at least two different dates — one reading is
+ *   not a change;
+ * - a single normalized unit, so the two figures are the same kind of number;
+ * - a move of at least `SIGNIFICANT_PRICE_CHANGE_PERCENT`.
+ *
+ * Deliberately *not* vendor-aware: buying the same thing somewhere dearer is a
+ * change in what you pay, which is what this answers. Per-vendor movement is
+ * the price history chart on the item page.
+ */
+export async function significantPriceChanges(
+  userId: string,
+  range: ResolvedRange,
+  limit = 10,
+): Promise<PriceChange[]> {
+  const scope = transactionScope(userId, range);
+
+  const rows = await readOnlyDb().$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
+    WITH priced AS (
+      SELECT
+        l."id"                  AS line_id,
+        l."canonicalItemId"     AS item_id,
+        l."normalizedUnit"      AS unit,
+        l."normalizedUnitPrice" AS unit_price,
+        t."purchaseDate"        AS purchase_date
+      FROM "LineItem" l
+      JOIN "Transaction" t ON t."id" = l."transactionId"
+      WHERE ${scope}
+        AND l."canonicalItemId" IS NOT NULL
+        AND l."normalizedUnitPrice" IS NOT NULL
+        AND l."normalizedUnit" IS NOT NULL
+        AND t."purchaseDate" IS NOT NULL
+        AND t."direction" = 'PURCHASE'
+    ),
+    -- The guards are a plain GROUP BY, not window functions: Postgres does not
+    -- implement COUNT(DISTINCT ...) OVER (...).
+    totals AS (
+      SELECT
+        item_id,
+        COUNT(*)                      AS observations,
+        COUNT(DISTINCT purchase_date) AS distinct_dates,
+        COUNT(DISTINCT unit)          AS unit_variants
+      FROM priced
+      GROUP BY item_id
+    ),
+    ranked AS (
+      SELECT
+        p.*,
+        ROW_NUMBER() OVER (
+          PARTITION BY p.item_id ORDER BY p.purchase_date ASC, p.line_id ASC
+        ) AS first_rank,
+        ROW_NUMBER() OVER (
+          PARTITION BY p.item_id ORDER BY p.purchase_date DESC, p.line_id DESC
+        ) AS last_rank
+      FROM priced p
+    )
+    SELECT
+      ci."id"            AS canonical_item_id,
+      ci."canonicalName" AS canonical_name,
+      f."unit"::text     AS unit,
+      f."unit_price"     AS first_unit_price,
+      lt."unit_price"    AS latest_unit_price,
+      f."purchase_date"  AS first_date,
+      lt."purchase_date" AS latest_date,
+      tot."observations" AS observations
+    FROM ranked f
+    JOIN ranked lt ON lt."item_id" = f."item_id" AND lt."last_rank" = 1
+    JOIN totals tot ON tot."item_id" = f."item_id"
+    JOIN "CanonicalItem" ci ON ci."id" = f."item_id"
+    WHERE f."first_rank" = 1
+      AND tot."observations" >= 2
+      AND tot."distinct_dates" >= 2
+      AND tot."unit_variants" = 1
+      AND f."unit_price" > 0
+      AND ABS(lt."unit_price" - f."unit_price") / f."unit_price" * 100 >= ${SIGNIFICANT_PRICE_CHANGE_PERCENT}
+    ORDER BY ABS(lt."unit_price" - f."unit_price") / f."unit_price" DESC
+    LIMIT ${limit}`);
+
+  return rows.map((row) => {
+    const first = num(row.first_unit_price);
+    const latest = num(row.latest_unit_price);
+    return {
+      canonicalItemId: row.canonical_item_id as string,
+      canonicalName: row.canonical_name as string,
+      unit: row.unit as CanonicalUnit,
+      firstUnitPrice: first,
+      latestUnitPrice: latest,
+      changePercent: first > 0 ? ((latest - first) / first) * 100 : 0,
+      observations: int(row.observations),
+      firstDate: (row.first_date as Date).toISOString().slice(0, 10),
+      latestDate: (row.latest_date as Date).toISOString().slice(0, 10),
+    };
+  });
 }

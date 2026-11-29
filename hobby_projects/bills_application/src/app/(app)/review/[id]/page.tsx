@@ -8,6 +8,7 @@ import {
   type ReviewLine,
   type ReviewTransaction,
 } from "@/components/review/review-form";
+import { refundCandidates } from "@/lib/analytics/transactions";
 import { latestExtractionRun } from "@/data/extraction";
 import { getReceipt } from "@/data/receipts";
 import type { NormalizedExtraction } from "@/lib/extraction/normalize";
@@ -44,6 +45,7 @@ export default async function ReviewPage({
     storeLocation: string | null;
     kind: "GROCERY" | "RESTAURANT";
     direction: "PURCHASE" | "REFUND";
+    refundOfTransactionId: string | null;
     purchaseDate: string | null;
     purchaseTime: string | null;
     currency: string | null;
@@ -57,7 +59,7 @@ export default async function ReviewPage({
 
   const approved = receipt.transaction;
 
-  const [categories, vendors, canonicalItems] = await Promise.all([
+  const [categories, vendors, canonicalItems, refundOptions] = await Promise.all([
     db().category.findMany({
       orderBy: [{ name: "asc" }],
       select: { id: true, name: true, parent: { select: { name: true } } },
@@ -73,6 +75,7 @@ export default async function ReviewPage({
       select: { id: true, canonicalName: true, brand: true },
       take: 500,
     }),
+    refundCandidates(user.id, receipt.id),
   ]);
 
   const text = (value: unknown): string =>
@@ -86,6 +89,9 @@ export default async function ReviewPage({
     storeLocation: text(draft?.storeLocation ?? extraction?.storeLocation),
     kind: draft?.kind ?? approved?.kind ?? extraction?.kind ?? "GROCERY",
     direction: draft?.direction ?? approved?.direction ?? extraction?.direction ?? "PURCHASE",
+    refundOfTransactionId: text(
+      draft?.refundOfTransactionId ?? approved?.refundOfTransactionId,
+    ),
     purchaseDate: text(
       draft?.purchaseDate ??
         (approved?.purchaseDate
@@ -194,6 +200,7 @@ export default async function ReviewPage({
           }))}
           vendors={vendors}
           canonicalItems={canonicalItems}
+          refundCandidates={refundOptions}
           isApproved={receipt.status === "APPROVED"}
         />
       </div>
