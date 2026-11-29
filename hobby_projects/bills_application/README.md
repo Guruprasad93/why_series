@@ -92,6 +92,11 @@ npm run storage:check   # creates the private bucket and proves it is private
 The initial migration (`prisma/migrations/00000000000000_init/`) is committed:
 17 tables, 25 foreign keys, 33 indexes. Review it rather than regenerate it.
 
+> **If `migrate` reports `P1013: invalid port number`**, your database
+> password contains characters that must be percent-encoded in a URL (`@` → `%40`,
+> `?` → `%3F`, `#` → `%23`, `/` → `%2F`). Encode only the password portion of
+> `DATABASE_URL` and `DIRECT_URL`.
+
 ### 7. Run
 
 ```bash
@@ -112,6 +117,7 @@ npm run dev     # http://localhost:3000
 | `npm run db:seed` | Seed the category taxonomy (idempotent) |
 | `npm run db:studio` | Prisma Studio |
 | `npm run storage:check` | End-to-end storage round-trip + privacy check |
+| `npm run db:check` | Read-only sanity check of the deployed schema |
 
 ---
 
