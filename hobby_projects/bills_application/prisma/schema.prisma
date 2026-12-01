@@ -1,0 +1,464 @@
+// Purchase Intelligence Platform — database schema
+// Prisma 7 with the `prisma-client` generator and the pg driver adapter.
+//
+// Design rules this schema enforces (product spec §8, §10, §11):
+//   * Original receipt data is never destroyed: ReceiptFile keeps the uploaded
+//     bytes' location, ExtractionRun is append-only, LineItem.originalDescription
+//     is never overwritten by normalization.
+//   * Normalization is additive: aliases map raw strings to canonical entities
+//     while both sides remain queryable.
+//   * Every user-owned row carries userId, enforced by the repository layer.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Authentication (Better Auth core tables — field names must match the library)
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  sessions       Session[]
+  accounts       Account[]
+  receipts       Receipt[]
+  transactions   Transaction[]
+  vendors        Vendor[]
+  vendorAliases  VendorAlias[]
+  canonicalItems CanonicalItem[]
+  itemAliases    ItemAlias[]
+  corrections    UserCorrection[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([providerId, accountId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+// ---------------------------------------------------------------------------
+// Receipts and extraction
+// ---------------------------------------------------------------------------
+
+enum ProcessingStatus {
+  UPLOADED
+  PROCESSING
+  AWAITING_REVIEW
+  APPROVED
+  FAILED
+}
+
+enum ExtractionStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+/// One logical receipt. May span several uploaded pages/images.
+model Receipt {
+  id            String           @id @default(cuid())
+  userId        String
+  status        ProcessingStatus @default(UPLOADED)
+  uploadedAt    DateTime         @default(now())
+  approvedAt    DateTime?
+  failureReason String?
+  /// Review edits saved without approving yet (spec §7). Never used for
+  /// analytics — only approved transactions enter the dataset.
+  reviewDraft   Json?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  files          ReceiptFile[]
+  extractionRuns ExtractionRun[]
+  transaction    Transaction?
+  corrections    UserCorrection[]
+
+  @@index([userId, status])
+  @@index([userId, uploadedAt])
+}
+
+/// A single uploaded page. The stored object is never mutated or deleted on
+/// reprocessing or failure (spec §6.4, §16).
+model ReceiptFile {
+  id               String   @id @default(cuid())
+  receiptId        String
+  pageIndex        Int
+  storageKey       String   @unique
+  mimeType         String
+  byteSize         Int
+  /// SHA-256 of the uploaded bytes — used for duplicate detection (spec §12).
+  sha256           String
+  originalFilename String?
+  /// Set when the original format needed converting for a provider (e.g. HEIC
+  /// → JPEG); the original remains at storageKey.
+  derivedKey       String?
+  createdAt        DateTime @default(now())
+
+  receipt Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  @@unique([receiptId, pageIndex])
+  @@index([sha256])
+}
+
+/// Record of every extraction attempt. A row is created when an attempt starts
+/// and written once when it finishes; after that it is never modified and never
+/// deleted. Reprocessing adds a new row rather than replacing the old one,
+/// which is what makes this table an evaluation dataset for comparing models
+/// and prompt versions (spec §11).
+model ExtractionRun {
+  id            String           @id @default(cuid())
+  receiptId     String
+  providerName  String
+  modelName     String
+  promptVersion String
+  status        ExtractionStatus @default(RUNNING)
+  /// Verbatim provider response, before validation.
+  rawOutput     Json?
+  /// Schema-validated extraction, or null when validation failed.
+  parsedOutput  Json?
+  inputTokens   Int?
+  outputTokens  Int?
+  latencyMs     Int?
+  errorDetails  String?
+  startedAt     DateTime         @default(now())
+  finishedAt    DateTime?
+
+  receipt Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  @@index([receiptId, startedAt])
+  @@index([providerName, modelName, promptVersion])
+}
+
+// ---------------------------------------------------------------------------
+// Transactions and line items
+// ---------------------------------------------------------------------------
+
+enum TransactionKind {
+  GROCERY
+  RESTAURANT
+}
+
+enum TransactionDirection {
+  PURCHASE
+  REFUND
+}
+
+model Transaction {
+  id                    String               @id @default(cuid())
+  userId                String
+  receiptId             String               @unique
+  vendorId              String?
+  /// Vendor name exactly as printed, kept even after canonical mapping.
+  vendorNameRaw         String?
+  vendorLocationId      String?
+  kind                  TransactionKind      @default(GROCERY)
+  direction             TransactionDirection @default(PURCHASE)
+  refundOfTransactionId String?
+  /// Date printed on the receipt — never the upload timestamp (spec §5).
+  purchaseDate          DateTime?            @db.Date
+  purchaseTime          String?
+  currency              String               @default("USD") @db.Char(3)
+  subtotal              Decimal?             @db.Decimal(12, 2)
+  tax                   Decimal?             @db.Decimal(12, 2)
+  discount              Decimal?             @db.Decimal(12, 2)
+  tip                   Decimal?             @db.Decimal(12, 2)
+  totalAmount           Decimal?             @db.Decimal(12, 2)
+  /// hash(vendor, purchaseDate, totalAmount) — indexed, intentionally not
+  /// unique: duplicates warn, they do not block (spec §12).
+  fingerprint           String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  receipt        Receipt         @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  vendor         Vendor?         @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  vendorLocation VendorLocation? @relation(fields: [vendorLocationId], references: [id], onDelete: SetNull)
+  refundOf       Transaction?    @relation("RefundOf", fields: [refundOfTransactionId], references: [id], onDelete: SetNull)
+  refunds        Transaction[]   @relation("RefundOf")
+  lineItems      LineItem[]
+
+  @@index([userId, purchaseDate])
+  @@index([userId, kind, purchaseDate])
+  @@index([vendorId, purchaseDate])
+  @@index([userId, fingerprint])
+}
+
+enum MappingSource {
+  AI
+  USER
+  ALIAS_REUSE
+}
+
+enum CanonicalUnit {
+  G
+  ML
+  EACH
+}
+
+model LineItem {
+  id                  String         @id @default(cuid())
+  transactionId       String
+  lineIndex           Int
+  /// Exactly as printed. Normalization never overwrites this (spec §8.2).
+  originalDescription String
+  canonicalItemId     String?
+  mappingSource       MappingSource?
+  mappingConfidence   Decimal?       @db.Decimal(4, 3)
+  brand               String?
+  variant             String?
+  originalQuantity    Decimal?       @db.Decimal(14, 4)
+  originalUnit        String?
+  normalizedQuantity  Decimal?       @db.Decimal(14, 4)
+  normalizedUnit      CanonicalUnit?
+  unitPrice           Decimal?       @db.Decimal(12, 4)
+  totalPrice          Decimal        @db.Decimal(12, 2)
+  discount            Decimal?       @db.Decimal(12, 2)
+  /// Price per normalized unit — per gram, per millilitre or per item. Only
+  /// set when quantity and unit convert cleanly, the precondition for any
+  /// cross-vendor comparison (spec §8.3).
+  ///
+  /// Scale 10, not 6: a per-gram price is inherently a small number
+  /// (~$0.0006/g for bananas), and 6 decimal places left only three
+  /// significant figures to compare vendors with.
+  normalizedUnitPrice Decimal?       @db.Decimal(18, 10)
+  categoryId          String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  transaction   Transaction    @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  canonicalItem CanonicalItem? @relation(fields: [canonicalItemId], references: [id], onDelete: SetNull)
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@unique([transactionId, lineIndex])
+  @@index([canonicalItemId])
+  @@index([categoryId])
+}
+
+// ---------------------------------------------------------------------------
+// Normalization: vendors and items
+// ---------------------------------------------------------------------------
+
+model Vendor {
+  id            String   @id @default(cuid())
+  userId        String
+  canonicalName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  aliases      VendorAlias[]
+  locations    VendorLocation[]
+  transactions Transaction[]
+
+  @@unique([userId, canonicalName])
+}
+
+/// Maps a raw printed vendor name to a canonical vendor. A confirmed alias is
+/// reused automatically on later receipts (spec §8.1).
+model VendorAlias {
+  id            String        @id @default(cuid())
+  userId        String
+  vendorId      String
+  originalName  String
+  /// Case/punctuation/store-number-insensitive match key.
+  normalizedKey String
+  source        MappingSource @default(AI)
+  createdAt     DateTime      @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, normalizedKey])
+  @@index([vendorId])
+}
+
+model VendorLocation {
+  id          String   @id @default(cuid())
+  vendorId    String
+  storeName   String?
+  address     String?
+  externalRef String?
+  createdAt   DateTime @default(now())
+
+  vendor       Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([vendorId])
+}
+
+model CanonicalItem {
+  id            String         @id @default(cuid())
+  userId        String
+  canonicalName String
+  categoryId    String?
+  defaultUnit   CanonicalUnit?
+  brand         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  aliases       ItemAlias[]
+  lineItems     LineItem[]
+  nutritionFact NutritionFact?
+
+  @@unique([userId, canonicalName, brand])
+  @@index([userId, categoryId])
+}
+
+/// Maps a raw line-item description to a canonical item, so the next receipt
+/// with the same wording maps itself (spec §8.2).
+model ItemAlias {
+  id                  String        @id @default(cuid())
+  userId              String
+  canonicalItemId     String
+  originalDescription String
+  normalizedKey       String
+  source              MappingSource @default(AI)
+  confidence          Decimal?      @db.Decimal(4, 3)
+  createdAt           DateTime      @default(now())
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  canonicalItem CanonicalItem @relation(fields: [canonicalItemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, normalizedKey])
+  @@index([canonicalItemId])
+}
+
+/// Global product taxonomy, seeded at setup and correctable per item.
+model Category {
+  id               String  @id @default(cuid())
+  parentCategoryId String?
+  name             String
+  slug             String  @unique
+
+  parent         Category?       @relation("CategoryTree", fields: [parentCategoryId], references: [id], onDelete: SetNull)
+  children       Category[]      @relation("CategoryTree")
+  lineItems      LineItem[]
+  canonicalItems CanonicalItem[]
+}
+
+// ---------------------------------------------------------------------------
+// Nutritional enrichment
+// ---------------------------------------------------------------------------
+
+enum NutritionStatus {
+  FOUND
+  NOT_FOUND
+  PENDING
+}
+
+enum NutritionBasis {
+  G
+  ML
+}
+
+/// Per-canonical-item nutrition, per 100g or 100ml.
+/// NOT_FOUND is a real, distinct state — never represented as zero (spec §9).
+model NutritionFact {
+  id                  String          @id @default(cuid())
+  canonicalItemId     String          @unique
+  status              NutritionStatus @default(PENDING)
+  basis               NutritionBasis  @default(G)
+  caloriesPer100      Decimal?        @db.Decimal(10, 2)
+  proteinPer100       Decimal?        @db.Decimal(10, 2)
+  carbohydratesPer100 Decimal?        @db.Decimal(10, 2)
+  fatPer100           Decimal?        @db.Decimal(10, 2)
+  /// Provider name, e.g. "usda-fdc".
+  source              String?
+  /// Provider-side identifier, e.g. the FDC id, for traceability.
+  sourceRef           String?
+  fetchedAt           DateTime?
+  updatedAt           DateTime        @updatedAt
+
+  canonicalItem CanonicalItem @relation(fields: [canonicalItemId], references: [id], onDelete: Cascade)
+}
+
+// ---------------------------------------------------------------------------
+// Audit trail
+// ---------------------------------------------------------------------------
+
+enum CorrectionEntity {
+  TRANSACTION
+  LINE_ITEM
+}
+
+enum CorrectionKind {
+  FIELD_EDIT
+  ITEM_ADDED
+  ITEM_DELETED
+}
+
+/// Every divergence between what the model extracted and what the user
+/// approved. Written by the approval transaction; never updated (spec §11).
+model UserCorrection {
+  id              String           @id @default(cuid())
+  userId          String
+  receiptId       String
+  extractionRunId String?
+  entityType      CorrectionEntity
+  entityId        String?
+  kind            CorrectionKind   @default(FIELD_EDIT)
+  fieldName       String?
+  originalValue   String?
+  correctedValue  String?
+  correctedAt     DateTime         @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  receipt Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  @@index([receiptId])
+  @@index([userId, correctedAt])
+}
