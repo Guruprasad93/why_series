@@ -1,0 +1,278 @@
+/* stage.css — the film is 1920x1080; the page is only a frame around it. */
+
+:root {
+  --ink: #04060e;
+  --cyan: #5fd8ff;
+  --ice: #d8e8ff;
+  --dim: rgba(216, 232, 255, 0.42);
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue",
+          "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  color: var(--ice);
+  font-family: var(--font);
+  cursor: default;
+}
+
+body.idle { cursor: none; }
+
+#stage {
+  position: absolute;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: top left;
+  background: var(--ink);
+  overflow: hidden;
+}
+
+#view {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  display: block;
+}
+
+/* The 2-D instrument panel: over the render, under the typography. */
+#panel {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  display: block;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* ------------------------------ overlay ------------------------------ */
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Typography sits in front of the render, never behind it. */
+  z-index: 3;
+}
+
+.cue {
+  position: absolute;
+  opacity: 0;
+  white-space: nowrap;
+  will-change: opacity, transform, filter;
+  text-rendering: geometricPrecision;
+  -webkit-font-smoothing: antialiased;
+}
+
+.cue .inner { display: block; }
+
+/* Small tracked caps — used for the overline and operation labels. */
+.cue.eyebrow {
+  font-size: 19px;
+  font-weight: 400;
+  letter-spacing: 0.46em;
+  text-transform: uppercase;
+  color: rgba(216, 232, 255, 0.62);
+}
+
+.cue.title {
+  font-size: 76px;
+  font-weight: 200;
+  letter-spacing: 0.035em;
+  color: rgba(228, 240, 255, 0.95);
+  text-shadow: 0 0 46px rgba(95, 216, 255, 0.22);
+}
+
+.cue.subtitle {
+  font-size: 25px;
+  font-weight: 300;
+  letter-spacing: 0.2em;
+  color: rgba(150, 196, 232, 0.8);
+}
+
+.cue.caption {
+  font-size: 34px;
+  font-weight: 250;
+  letter-spacing: 0.055em;
+  line-height: 1.5;
+  color: rgba(216, 232, 255, 0.9);
+  text-shadow: 0 0 38px rgba(10, 20, 40, 0.9);
+}
+
+.cue.question {
+  font-size: 44px;
+  font-weight: 200;
+  letter-spacing: 0.035em;
+  line-height: 1.42;
+  color: rgba(232, 242, 255, 0.96);
+  text-shadow: 0 0 52px rgba(95, 216, 255, 0.2);
+}
+
+.cue.micro {
+  font-size: 19px;
+  font-weight: 400;
+  letter-spacing: 0.38em;
+  text-transform: uppercase;
+  color: rgba(216, 232, 255, 0.66);
+}
+
+.cue .accent { color: var(--cyan); }
+.cue .gold { color: #ffc277; }
+.cue .faint { color: rgba(216, 232, 255, 0.4); }
+
+/* A hairline that draws itself under a caption. */
+.cue .rule {
+  display: block;
+  height: 1px;
+  margin-top: 22px;
+  background: linear-gradient(90deg,
+    rgba(95, 216, 255, 0) 0%,
+    rgba(95, 216, 255, 0.55) 18%,
+    rgba(95, 216, 255, 0.55) 82%,
+    rgba(95, 216, 255, 0) 100%);
+  transform: scaleX(var(--rule, 0));
+  transform-origin: center;
+}
+
+/* ------------------------- scene 3 token row ------------------------- */
+
+#tokenRow { position: absolute; inset: 0; }
+
+.token {
+  position: absolute;
+  font-size: 46px;
+  font-weight: 250;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  opacity: 0;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  color: rgba(228, 240, 255, 0.95);
+}
+
+/* --------------------------- letterboxing --------------------------- */
+
+#letterbox-top, #letterbox-bottom {
+  position: absolute;
+  left: 0; right: 0;
+  height: 0;
+  background: #000;
+  z-index: 4;
+  pointer-events: none;
+}
+#letterbox-top { top: 0; }
+#letterbox-bottom { bottom: 0; }
+
+/* ---------------------------- transport ----------------------------- */
+
+#transport {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 18px;
+  border-radius: 999px;
+  background: rgba(10, 16, 28, 0.72);
+  border: 1px solid rgba(120, 180, 230, 0.14);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  z-index: 20;
+  opacity: 0;
+  transition: opacity 420ms ease;
+  font-variant-numeric: tabular-nums;
+}
+#transport.visible { opacity: 1; }
+#transport.hidden { display: none; }
+
+#transport button {
+  appearance: none;
+  border: 1px solid rgba(120, 180, 230, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(216, 232, 255, 0.78);
+  font-family: var(--font);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  min-width: 38px;
+  height: 28px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+#transport button:hover { background: rgba(95, 216, 255, 0.12); color: #fff; border-color: rgba(95,216,255,0.4); }
+#transport button.active { background: rgba(255, 120, 120, 0.18); color: #ffb9b9; border-color: rgba(255,120,120,0.45); }
+
+#scrub {
+  position: relative;
+  width: 360px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(130, 170, 210, 0.18);
+  cursor: pointer;
+}
+#scrub-fill {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 0%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #2bbfa8, #5fd8ff);
+}
+#scrub-marks { position: absolute; inset: -5px 0; }
+#scrub-marks i {
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 1px;
+  background: rgba(216, 232, 255, 0.3);
+}
+
+#readout {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 108px;
+}
+#readout #tc { font-size: 12px; color: rgba(216,232,255,0.85); letter-spacing: 0.08em; }
+#readout #scene-name { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: rgba(130,170,210,0.6); }
+
+#hud {
+  position: fixed;
+  top: 14px; left: 16px;
+  font-size: 11px;
+  line-height: 1.6;
+  letter-spacing: 0.06em;
+  color: rgba(150, 196, 232, 0.72);
+  background: rgba(8, 12, 22, 0.6);
+  border: 1px solid rgba(120, 180, 230, 0.12);
+  border-radius: 8px;
+  padding: 8px 12px;
+  white-space: pre;
+  z-index: 20;
+  display: none;
+  font-variant-numeric: tabular-nums;
+}
+#hud.visible { display: block; }
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
+  color: rgba(150, 196, 232, 0.5);
+  background: #000;
+  z-index: 30;
+  transition: opacity 700ms ease;
+}
+#loading.done { opacity: 0; pointer-events: none; }

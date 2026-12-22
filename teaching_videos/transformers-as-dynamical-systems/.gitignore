@@ -1,0 +1,2 @@
+# Rebuilt in one command: node tools/build-standalone.mjs
+dist/

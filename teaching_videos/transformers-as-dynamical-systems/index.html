@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transformers as Dynamical Systems — New Ways to Think About Familiar Things</title>
+<link rel="stylesheet" href="css/stage.css">
+</head>
+<body>
+  <!-- Fixed 1920x1080 stage, letterboxed and scaled to the viewport.
+       Everything the camera records lives inside it. -->
+  <div id="stage">
+    <canvas id="view" width="1920" height="1080"></canvas>
+
+    <!-- The instrument panel of scenes 4 and 5: the arithmetic, drawn in
+         2-D beside the motion it causes. Deliberately outside the bloom
+         chain — it is a reading of the space, not a thing inside it. -->
+    <canvas id="panel" width="1920" height="1080"></canvas>
+
+    <div id="overlay" aria-hidden="true">
+      <!-- The sentence of scene 3 lives here so it can hand off to 3D. -->
+      <div id="tokenRow"></div>
+    </div>
+
+    <div id="letterbox-top"></div>
+    <div id="letterbox-bottom"></div>
+  </div>
+
+  <!-- Transport. Fades out while idle; hidden entirely with ?clean=1 -->
+  <div id="transport">
+    <button id="btn-play" title="Play / pause  (space)">❚❚</button>
+    <button id="btn-restart" title="Restart  (R)">↺</button>
+    <div id="scrub"><div id="scrub-fill"></div><div id="scrub-marks"></div></div>
+    <div id="readout"><span id="tc">00:00.00</span><span id="scene-name">universe</span></div>
+    <button id="btn-frame" title="Export this frame as PNG  (S)">PNG</button>
+    <button id="btn-record" title="Record WebM from here  (V)">REC</button>
+  </div>
+
+  <div id="hud"></div>
+  <div id="loading">loading…</div>
+
+  <script>
+    // Surface a boot failure instead of leaving a black screen.
+    window.addEventListener('error', (e) => {
+      const el = document.getElementById('loading');
+      if (el) { el.textContent = String(e.message || e.error || 'error'); el.style.color = '#ff9a9a'; }
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      const el = document.getElementById('loading');
+      if (el) { el.textContent = String(e.reason); el.style.color = '#ff9a9a'; }
+    });
+  </script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
